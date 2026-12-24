@@ -241,6 +241,12 @@ public partial class RunSimulator
         ["col"] = point.coord.col,
         ["row"] = point.coord.row,
         ["type"] = point.PointType.ToString(),
+        // Marked by a relic or card (Fur Coat, Spoils Map).
+        ["marks"] = point.Quests.Select(quest => new Dictionary<string, object?>
+        {
+            ["id"] = quest.Id.Entry,
+            ["name"] = quest switch { RelicModel relic => Text(relic.Title), CardModel card => card.Title, _ => null },
+        }).ToList() is { Count: > 0 } marks ? marks : null,
     };
 
     private Dictionary<string, object?> CombatPlayState(Player player)
@@ -280,6 +286,7 @@ public partial class RunSimulator
                 ["type"] = orb.GetType().Name.Replace("Orb", ""),
                 ["passive"] = (int)orb.PassiveVal,
                 ["evoke"] = (int)orb.EvokeVal,
+                ["tips"] = Tips(() => orb.HoverTips),
             }).ToList();
             fields["orb_slots"] = pcs.OrbQueue.Capacity;
         }
@@ -287,6 +294,10 @@ public partial class RunSimulator
             fields["stars"] = pcs.Stars;
         if (pcs.Arrows.Count > 0)
             fields["arrows"] = new Dictionary<string, object?> { ["available"] = pcs.AvailableArrowCount, ["total"] = pcs.Arrows.Count };
+        // The melodies played this turn (Fool).
+        var melodies = new[] { CardTag.Wah, CardTag.Cho, CardTag.Ki }.Where(tag => MelodyCmd.HasMelody(player, tag)).ToList();
+        if (melodies.Count > 0)
+            fields["melodies"] = melodies.Select(tag => tag.ToString()).ToList();
         if (player.Osty is { } osty)
             fields["osty"] = new Dictionary<string, object?>
             {
@@ -647,6 +658,7 @@ public partial class RunSimulator
         ["name"] = Text(relic.Title),
         ["description"] = Text(relic.DynamicDescription),
         ["counter"] = relic.ShowCounter ? relic.DisplayAmount : null,
+        ["status"] = relic.IsMelted ? "Melted" : relic.IsUsedUp ? "UsedUp" : relic.Status.ToString(),
         ["tips"] = Tips(() => relic.HoverTipsExcludingRelic),
     };
 

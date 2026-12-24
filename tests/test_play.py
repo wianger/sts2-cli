@@ -247,3 +247,14 @@ def test_long_lists_use_the_whole_height_and_texts_are_explained():
         assert "Ultimate Strike" in str(app.screen.body)
 
     drive(PlayApp("Ironclad", "ui", log=False), script)
+
+
+def test_map_marks_and_relic_status_are_shown():
+    node = {"col": 0, "row": 1, "type": "Monster", "children": [], "marks": [{"id": "FUR_COAT", "name": "Fur Coat"}]}
+    boss = {"col": 0, "row": 2, "type": "Boss", "name": "Boss"}
+    shown = play.render.game_map({"rows": [[node]], "boss": boss}, {(0, 1): 0}).plain
+    assert "0:M★" in shown and "★ Fur Coat" in shown
+    state = {"decision": "map_select", "choices": [node]}
+    assert "Fur Coat" in play.choices_for(state)[0].label
+    relic = {"name": "Lizard Tail", "description": "", "status": "UsedUp"}
+    assert "Used up" in play.render.item(relic).plain

@@ -31,6 +31,11 @@ def lines(items) -> Text:
     return Text("\n").join(items)
 
 
+def marks(node: dict) -> str:
+    """The names of the relics or cards that marked a map node."""
+    return "".join(f"  ★ {mark['name']}" for mark in node.get("marks") or [])
+
+
 def node_name(kind: str) -> str:
     return term("map", f"LEGEND_{MAP_TERM.get(kind, 'UNKNOWN')}.title")
 
@@ -84,7 +89,10 @@ def card(info: dict, price: Text | None = None, note: Text | None = None) -> Tex
 def item(info: dict, price: Text | None = None) -> Text:
     """A relic or potion."""
     counter = info.get("counter")
-    title = rich((info["name"], "bold"), (f" ({counter})", "yellow") if counter is not None else None)
+    title = rich((info["name"], "bold"), (f" ({counter})", "yellow") if counter is not None else None,
+                 {"UsedUp": (f"  {t('Used up', '已用完')}", "red"),
+                  "Melted": (f"  {t('Melted', '已融化')}", "red"),
+                  "Disabled": (f"  {t('Inactive', '未生效')}", "dim")}.get(info.get("status")))
     if price:
         title.append("  ").append_text(price)
     return lines([title, Text(f"  {icons(info['description'])}", "dim")])
@@ -194,6 +202,9 @@ def combat(state: dict) -> Text:
                           f" {osty['hp']}/{osty['max_hp']}", block(osty.get("block") or 0)))
     if arrows := state.get("arrows"):
         parts.append(Text(f"  🏹 {term('static_hover_tips', 'ARROW.title')} {arrows['available']}/{arrows['total']}"))
+    if melodies := state.get("melodies"):
+        names = "  ".join(term("static_hover_tips", f"{melody.upper()}_MELODY.title") for melody in melodies)
+        parts.append(Text(f"  🎵 {names}"))
     if orbs := state.get("orbs"):
         shown = "  ".join(f"{ORB_ICON.get(o['type'], '○')}{o['name']} {o['passive']}/{o['evoke']}" for o in orbs)
         parts.append(Text(f"  {shown}  ({len(orbs)}/{state.get('orb_slots', len(orbs))})"))
@@ -261,10 +272,10 @@ def game_map(data: dict, choices: dict[tuple[int, int], int]) -> Text:
     current = data.get("current_coord")
     here = (current["col"], current["row"]) if current else None
 
-    parts = []
+    parts, marked = [], set()
     for i, row in enumerate(rows):
         line = Text(" " * width)
-        marks = []
+        icons_here = []
         for col in range(width // CELL):
             node = nodes.get((col, row))
             if not node:
@@ -276,8 +287,12 @@ def game_map(data: dict, choices: dict[tuple[int, int], int]) -> Text:
                 icon, style = f"{choices[col, row]}:{icon}", "bold yellow"
             elif node.get("visited"):
                 style = "dim"
-            marks.append((at - len(icon) // 2, icon, style))
-        for at, icon, style in reversed(marks):
+            start = at - len(icon) // 2
+            if node.get("marks"):
+                icon += "★"
+                marked.add(marks(node).strip())
+            icons_here.append((start, icon, style))
+        for at, icon, style in reversed(icons_here):
             line = rich(line[:at], (icon, style), line[at + len(icon):])
         parts.append(rich((f"{row:>3} ", "dim"), line))
         if i + 1 < len(rows):
@@ -291,4 +306,4 @@ def game_map(data: dict, choices: dict[tuple[int, int], int]) -> Text:
                         edges[at] = "|" if child["col"] == col else "/" if child["col"] > col else "\\"
             parts.append(Text("    " + "".join(edges), "dim"))
     legend = "  ".join(f"{icon}={node_name(kind)}" for kind, icon in MAP_ICON.items())
-    return lines([*parts, Text(), Text(legend, "dim")])
+    return lines([*parts, Text(), Text("  ".join([legend, *sorted(marked)]), "dim")])

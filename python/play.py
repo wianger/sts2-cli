@@ -101,7 +101,8 @@ def choices_for(state: dict) -> list[Choice]:
     skip = term("gameplay_ui", "CHOOSE_CARD_SKIP_BUTTON")
 
     if decision == "map_select":
-        return numbered([Choice(f"{render.MAP_ICON.get(n['type'], '?')}  {render.node_name(n['type'])}",
+        return numbered([Choice(f"{render.MAP_ICON.get(n['type'], '?')}  {render.node_name(n['type'])}"
+                                f"{render.marks(n)}",
                                 "select_map_node", {"col": n["col"], "row": n["row"]}) for n in state["choices"]])
 
     if decision == "combat_play":

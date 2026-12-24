@@ -106,9 +106,11 @@ Names and descriptions come from the engine with all values filled in, in the la
 (`"lang": "en"` or `"zh"`). `[energy]` and `[star]` stand for the game's icons. Use `id`, which does not depend
 on the language, to recognize cards, relics, potions, powers, and enemies.
 `game_over` has `victory` and the game's `score`.
-`tips` on cards, relics, potions, and event options is what the game explains on hover: keywords, powers, and the
+`tips` on cards, relics, potions, orbs, and event options is what the game explains on hover: keywords, powers, and the
 cards or potions that a text mentions. `will_kill` marks an event option that ends the run. `reviving` lists defeated
-enemies that will come back; they cannot be targeted.
+enemies that will come back; they cannot be targeted. `marks` names the relics or cards that marked a map node (Fur
+Coat, Spoils Map). A relic's `status` is `Normal`, `Active`, `Disabled`, `UsedUp`, or `Melted`. `melodies` lists the Fool's
+melodies (`Wah`, `Cho`, `Ki`) that are active this turn.
 `can_play` (cards) and `can_use` (potions) say what is possible right now.
 
 Invalid input returns `type: "error"` and changes nothing; `get_state` returns the current decision again.
@@ -256,8 +258,10 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 名称和描述由引擎生成，数值已全部代入，语言由 `start_run` 的 `"lang"`（`"en"` 或 `"zh"`）决定。
 `[energy]` 和 `[star]` 代表游戏中的图标。识别卡牌、遗物、药水、能力和敌人时请使用与语言无关的 `id`。
 `game_over` 包含 `victory` 和游戏的得分 `score`。
-卡牌、遗物、药水和事件选项的 `tips` 是游戏的悬停说明：关键词、能力，以及文字中提到的卡牌或药水。
+卡牌、遗物、药水、充能球和事件选项的 `tips` 是游戏的悬停说明：关键词、能力，以及文字中提到的卡牌或药水。
 `will_kill` 表示选择该事件选项后会死亡。`reviving` 列出已倒下但会复活的敌人，不能作为目标。
+`marks` 是标记了该地图节点的遗物或卡牌（皮草大衣、藏宝图）。遗物的 `status` 为 `Normal`、`Active`、`Disabled`、
+`UsedUp`（已用完）或 `Melted`（已融化）。`melodies` 列出愚者本回合已激活的旋律（`Wah`、`Cho`、`Ki`）。
 `can_play`（卡牌）和 `can_use`（药水）表示当前能否使用。
 
 非法输入返回 `type: "error"`，不会改变任何状态；`get_state` 可重新获取当前决策。

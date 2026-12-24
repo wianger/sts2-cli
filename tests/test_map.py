@@ -46,3 +46,14 @@ class TestMapNavigation:
         state = game.act("select_map_node", col=pick["col"], row=pick["row"])
         assert state.get("decision") is not None
         assert state["decision"] != "map_select"  # should be in a room now
+
+    def test_marked_nodes(self, game):
+        game.skip_neow(game.start(seed="F1"))
+        options = game.enter_room("event", event="NONUPEIPE")["options"]
+        index = next(o["index"] for o in options if "FUR_COAT" in o["text_key"])
+        state = game.act("choose_option", option_index=index)
+        assert state["decision"] == "map_select"
+        marked = [n for row in game.get_map()["rows"] for n in row if n["marks"]]
+        assert len(marked) == 8
+        assert all(n["type"] in ("Monster", "Elite") for n in marked)
+        assert all(n["marks"] == [{"id": "FUR_COAT", "name": "Fur Coat"}] for n in marked)

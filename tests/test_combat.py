@@ -243,3 +243,30 @@ def test_defeated_enemy_that_revives_stays_visible(game):
     for _ in range(2):
         state = game.act("end_turn")
     assert len(state["enemies"]) == 3
+
+
+def test_used_up_relic_is_marked(game):
+    game.skip_neow(game.start(seed="tail"))
+    game.set_player(hp=1, deck=["DEFEND_IRONCLAD"], relics=["LIZARD_TAIL"])
+    state = game.enter_room("combat")
+    assert state["player"]["relics"][0]["status"] == "Normal"
+    while state["player"]["hp"] == 1:
+        state = game.act("end_turn")
+    assert state["player"]["relics"][0]["status"] == "UsedUp"
+
+
+def test_active_melodies_last_one_turn(game):
+    game.skip_neow(game.start("Fool", seed="melody"))
+    game.set_player(hp=999, max_hp=999, deck=["WAH_BLAST"] * 5, relics=[])
+    state = game.enter_room("combat")
+    assert "melodies" not in state
+    state = game.act("play_card", card_index=0, target_index=0)
+    assert state["melodies"] == ["Wah"]
+    assert "melodies" not in game.act("end_turn")
+
+
+def test_orbs_explain_their_effect(game):
+    game.skip_neow(game.start("Defect", seed="orb"))
+    orb = game.enter_room("combat")["orbs"][0]
+    assert orb["tips"][-1]["title"] == orb["name"]
+    assert str(orb["evoke"]) in orb["tips"][-1]["description"]
