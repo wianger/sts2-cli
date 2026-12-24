@@ -270,3 +270,17 @@ def test_orbs_explain_their_effect(game):
     orb = game.enter_room("combat")["orbs"][0]
     assert orb["tips"][-1]["title"] == orb["name"]
     assert str(orb["evoke"]) in orb["tips"][-1]["description"]
+
+
+def test_nothing_can_be_targeted_while_the_only_enemy_revives(game):
+    game.skip_neow(game.start(seed="revive"))
+    game.set_player(hp=5000, max_hp=5000)
+    state = game.enter_room("combat", encounter="TEST_SUBJECT_BOSS")
+    while state["enemies"]:
+        card = next((c for c in state["hand"] if c["can_play"] and c["type"] == "Attack"), None)
+        state = game.act("play_card", card_index=card["index"], target_index=0) if card else game.act("end_turn")
+    assert state["reviving"]
+    assert not any(c["can_play"] for c in state["hand"] if c["target_type"] == "AnyEnemy")
+    while not state["enemies"]:
+        state = game.act("end_turn")
+    assert state["reviving"] is None

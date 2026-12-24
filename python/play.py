@@ -62,9 +62,12 @@ class Choice:
     targets: list[Choice] | None = None  # ask for one of these first
 
 
+KEYS = "0123456789abfgjkuvwxyz"  # the letters that mean nothing else
+
+
 def numbered(items: list[Choice]) -> list[Choice]:
-    for i, choice in enumerate(items[:10]):
-        choice.key = str(i)
+    for key, choice in zip(KEYS, items, strict=False):
+        choice.key = key
     return items
 
 
@@ -76,8 +79,8 @@ def enemy_targets(state: dict, action: str, args: dict, damage: list[dict] | Non
     """The enemies to choose from, or None if the engine can pick the only one."""
     if len(state["enemies"]) < 2:
         return None
-    hits = {d["target_index"]: (f"\n      -{d['damage']}", "bold red") for d in damage or [] if "damage" in d}
-    return numbered([Choice(rich(render.enemy(e, state["enemies"]), hits.get(e["index"])), action,
+    hits = {d["target_index"]: d.get("total_damage", d["damage"]) for d in damage or [] if "damage" in d}
+    return numbered([Choice(render.enemy(e, state["enemies"], hits.get(e["index"])), action,
                             {**args, "target_index": e["index"]})
                      for e in state["enemies"]])
 
@@ -235,6 +238,9 @@ class InfoScreen(ModalScreen):
 class PlayApp(App):
     TITLE = "sts2-cli"
     ENABLE_COMMAND_PALETTE = False
+    # These come before the list of choices, which would take the page keys for itself.
+    BINDINGS = [Binding("pagedown", "scroll(1)", "▼", priority=True),
+                Binding("pageup", "scroll(-1)", "▲", priority=True)]
     HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (110, "-wide")]
     CSS = """
     #status { height: auto; padding: 0 1; background: $panel; }
@@ -261,7 +267,7 @@ class PlayApp(App):
                  save_path: str | None = None, auto: bool = False, log: bool = True, delay: float = 0.3):
         super().__init__()
         self.character, self.seed, self.ascension = character, seed, ascension
-        self.save_path = save_path  # an existing save to continue; kept up to date at every map
+        self.save_path = save_path  # an existing save to continue, or None for a new run; updated at every map
         self.auto, self.log_enabled, self.delay = auto, log, delay
         self.rng = random.Random(seed)
         self.engine: Engine | None = None
@@ -332,6 +338,8 @@ class PlayApp(App):
         else:
             command = ("start_run", {"character": self.character, "seed": run_seed,
                                      "ascension": self.ascension, "lang": lang})
+            name = f"{self.character.lower()}_{run_seed}_{datetime.now():%Y%m%d_%H%M%S}.save"
+            self.save_path = os.path.join(SAVE_DIR, name.replace("/", "_"))
         self.run_seed = run_seed
         self.deck = None
         self.set_busy(True)
@@ -359,8 +367,7 @@ class PlayApp(App):
                 deck = self.engine.send("get_deck")["cards"]
             if response.get("decision") == "map_select":
                 map_data = self.engine.send("get_map")
-                if self.save_path:
-                    saved = self.engine.send("write_continue_save", path=os.path.abspath(self.save_path))
+                saved = self.engine.send("write_continue_save", path=os.path.abspath(self.save_path))
         except EngineError as failure:
             error = response = {"type": "error", "message": str(failure)}
             map_data = saved = deck = None
@@ -380,6 +387,8 @@ class PlayApp(App):
             if self.deck is not None and (changes := deck_changes(self.deck, deck)):
                 self.notify(changes, title=t("Deck", "牌组"))
             self.deck = deck
+        if response["decision"] == "game_over":
+            self.delete_save()
         self.state, self.map_data = response, map_data
         self.show_state()
         if self.auto and response["decision"] != "game_over":
@@ -406,6 +415,11 @@ class PlayApp(App):
     def new_run(self) -> None:
         self.save_path = self.seed = None
         self.show_menu()
+
+    def delete_save(self) -> None:
+        """Like in the game, a run that is over cannot be continued."""
+        if os.path.isfile(self.save_path):
+            os.remove(self.save_path)
 
     def close_engine(self) -> None:
         if self.engine:
@@ -468,8 +482,10 @@ class PlayApp(App):
                             for c, label in zip(choices, labels, strict=True)])
         first = next((i for i, c in enumerate(choices) if c.enabled), None)
         widget.highlighted = first if highlight is None else highlight
+        if highlight is None:  # show the list from the top, even if the first choices are not available
+            self.call_after_refresh(widget.scroll_home, animate=False)
         widget.focus()
-        self.refresh_bindings()
+        self.call_after_refresh(self.refresh_bindings)  # scrolling depends on the new layout
 
     def ask_cards(self, highlight: int | None = None) -> None:
         """Choose cards. With a maximum of one, choosing a card is the answer; otherwise it toggles."""
@@ -574,6 +590,9 @@ class PlayApp(App):
                 and bool(self.state["player"]["potions"])
         if action == "tool":
             return decision == "crystal_sphere"
+        if action == "scroll":
+            box = self.query_one("#scene-box")
+            return box.display and box.max_scroll_y > 0
         if action == "back":
             return self.back is not None
         return True
@@ -581,6 +600,10 @@ class PlayApp(App):
     def action_back(self) -> None:
         if self.back:
             self.back()
+
+    def action_scroll(self, pages: int) -> None:
+        box = self.query_one("#scene-box")
+        box.scroll_relative(y=pages * max(1, box.size.height - 1), animate=False)
 
     def action_deck(self) -> None:
         self.look("get_deck", lambda data: InfoScreen(f"{t('Deck', '牌组')} ({len(data['cards'])})",
@@ -636,15 +659,18 @@ class PlayApp(App):
             " (as it was before entering this room)", "（进度为进入本房间之前）")
         self.ask(t("Quit", "退出"), [
             Choice(t("Save and quit", "存档并退出") + note, key="y", call=self.save_and_quit),
-            Choice(t("Quit without saving", "退出，不存档"), key="n", call=self.exit),
+            Choice(term("main_menu_ui", "ABANDON_RUN"), key="a", call=self.abandon),
             Choice(t("Keep playing", "继续游戏"), key="c", call=self.show_state)], back=self.show_state)
 
     def save_and_quit(self) -> None:
-        name = f"{(self.character or 'run').lower()}_{self.run_seed}_{datetime.now():%Y%m%d_%H%M%S}.save"
-        path = os.path.abspath(self.save_path or os.path.join(SAVE_DIR, name.replace("/", "_")))
+        path = os.path.abspath(self.save_path)
         if self.query_engine("write_continue_save", path=path):
             self.saved_to = path
             self.exit()
+
+    def abandon(self) -> None:
+        self.delete_save()
+        self.exit()
 
 
 def main() -> None:
@@ -653,7 +679,7 @@ def main() -> None:
     parser.add_argument("--ascension", type=int, default=0, choices=range(MAX_ASCENSION + 1), metavar="0-10")
     parser.add_argument("--seed", help="fixed seed, to replay the same run")
     parser.add_argument("--continue", dest="save_path", metavar="FILE",
-                        help="continue a save; it is updated at every map")
+                        help="continue a save; it is updated at every map and deleted when the run ends")
     parser.add_argument("--auto", action="store_true", help="let the simple agent play")
     parser.add_argument("--lang", choices=["zh", "en"], default="zh", help="display language")
     parser.add_argument("--no-log", action="store_true", help="do not write a log to logs/")

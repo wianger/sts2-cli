@@ -162,6 +162,68 @@ def test_save_quit_and_continue():
     drive(PlayApp(log=False), load)
 
 
+def test_runs_save_themselves_until_they_end():
+    async def script(app, pilot):
+        await reach(app, pilot, "map_select")
+        assert [path for path, _ in play.list_saves()] == [app.save_path]
+        app.engine.send("set_player", hp=1)
+        await reach(app, pilot, "game_over")
+        assert play.list_saves() == []
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+
+
+def test_abandoning_a_run_deletes_its_save():
+    async def script(app, pilot):
+        await reach(app, pilot, "map_select")
+        assert play.list_saves()
+        await pilot.press("q", "a")
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+    assert play.list_saves() == []
+
+
+def test_damage_summaries():
+    async def script(app, pilot):
+        app.state = app.engine.send("enter_room", type="combat", encounter="SHRINKER_BEETLE_WEAK")
+        while app.state["decision"] == "combat_play" and not (app.state["last_turn"] or {}).get("damage_taken"):
+            before = app.state["player"]["hp"]
+            app.act("end_turn")
+            await settle(app, pilot)
+        last = app.state["last_turn"]
+        assert last["damage_taken"] == before - app.state["player"]["hp"]
+        assert f"{last['damage_taken']} damage taken" in app.query_one("#scene").content.text.plain
+        assert any(p["debuff"] for p in app.state["player_powers"])
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+
+    attack = {"type": "Attack", "damage": 4, "hits": 3, "total_damage": 12}
+    enemy = {"index": 0, "name": "Slime", "hp": 20, "max_hp": 20, "block": 5, "intents": [attack], "powers": None}
+    state = {"round": 1, "energy": 3, "max_energy": 3, "draw_pile_count": 0, "discard_pile_count": 0,
+             "exhaust_pile_count": 0, "player": {"hp": 50, "block": 5}, "player_powers": None, "last_turn": None,
+             "enemies": [enemy, enemy], "reviving": None}
+    assert "Incoming damage 24, 19 after your Block" in play.render.combat(state).plain
+    targets = play.enemy_targets(state, "play_card", {}, [{"target_index": 0, "damage": 4, "total_damage": 12}])
+    assert "→ HP 13" in targets[0].label.plain
+
+
+def test_page_keys_scroll_the_scene():
+    async def script(app, pilot):
+        await reach(app, pilot, "map_select")
+        await pilot.press("pageup", "pageup", "pageup", "pageup")
+        box = app.query_one("#scene-box")
+        assert box.scroll_y == 0
+        await pilot.press("pagedown")
+        assert box.scroll_y > 0
+        app.state = app.engine.send("enter_room", type="shop")
+        app.show_state()
+        await pilot.pause()
+        await pilot.press("pagedown")  # without a scene, the keys move through the list
+        assert app.query_one("#choices").highlighted > 1
+
+    drive(PlayApp("Ironclad", "ui", log=False), script, size=(80, 24))
+
+
 def test_stalled_combat_is_not_a_defeat():
     async def script(app, pilot):
         app.receive({"type": "error", "error_code": "combat_turn_timeout", "message": "stalled"}, None)
@@ -217,6 +279,7 @@ def test_shop_items_have_number_keys():
         app.show_state()
         assert [c.key for c in app.choices[:10]] == list("0123456789")
         assert [c.key for c in app.choices[-2:]] == ["r", "l"]
+        assert all(c.key for c in app.choices) and len({c.key for c in app.choices}) == len(app.choices)
         deck = app.state["player"]["deck_size"]
         await pilot.press("0")
         await settle(app, pilot)

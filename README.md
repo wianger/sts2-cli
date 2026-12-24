@@ -58,9 +58,11 @@ other keys that work at the moment:
 | `e` | end the turn |
 | `s` / `l` / `c` | skip or cancel / leave or proceed / confirm several cards |
 | `t` | Crystal Sphere: change the divination size |
-| `Esc` / `q` | back / quit, with the option to save |
+| `PgUp` / `PgDn` | scroll the upper part when it does not fit |
+| `Esc` / `q` | back / quit: save, or abandon the run |
 
-A save made inside a room returns to the moment before entering it.
+The run is saved to `saves/` at every map, and the save is deleted when the run ends. Leaving inside a room returns to
+the moment before entering it.
 
 ## JSON Protocol
 
@@ -111,6 +113,8 @@ cards or potions that a text mentions. `will_kill` marks an event option that en
 enemies that will come back; they cannot be targeted. `marks` names the relics or cards that marked a map node (Fur
 Coat, Spoils Map). A relic's `status` is `Normal`, `Active`, `Disabled`, `UsedUp`, or `Melted`. `melodies` lists the Fool's
 melodies (`Wah`, `Cho`, `Ki`) that are active this turn.
+`last_turn` has the damage the player took and blocked (`damage_taken`, `damage_blocked`) since ending the previous turn.
+`debuff` on a power tells whether it is harmful to its owner.
 `can_play` (cards) and `can_use` (potions) say what is possible right now.
 
 Invalid input returns `type: "error"` and changes nothing; `get_state` returns the current decision again.
@@ -212,9 +216,10 @@ python3 python/play.py --auto                 # 观看简单 agent 自动游玩
 | `e` | 结束回合 |
 | `s` / `l` / `c` | 跳过或取消 / 离开或前进 / 确认多张牌 |
 | `t` | 水晶球：切换占卜大小 |
-| `Esc` / `q` | 返回 / 退出（可选择存档） |
+| `PgUp` / `PgDn` | 上方内容显示不全时翻页 |
+| `Esc` / `q` | 返回 / 退出（存档，或放弃当前游戏） |
 
-在房间内存档时，进度会回到进入该房间之前。
+每次回到地图时自动存档到 `saves/`，一局结束后存档会被删除。在房间内退出时，进度会回到进入该房间之前。
 
 ## JSON 协议
 
@@ -262,6 +267,7 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 `will_kill` 表示选择该事件选项后会死亡。`reviving` 列出已倒下但会复活的敌人，不能作为目标。
 `marks` 是标记了该地图节点的遗物或卡牌（皮草大衣、藏宝图）。遗物的 `status` 为 `Normal`、`Active`、`Disabled`、
 `UsedUp`（已用完）或 `Melted`（已融化）。`melodies` 列出愚者本回合已激活的旋律（`Wah`、`Cho`、`Ki`）。
+`last_turn` 是结束上回合后玩家受到和格挡的伤害（`damage_taken`、`damage_blocked`）；能力的 `debuff` 表示它是否为负面效果。
 `can_play`（卡牌）和 `can_use`（药水）表示当前能否使用。
 
 非法输入返回 `type: "error"`，不会改变任何状态；`get_state` 可重新获取当前决策。

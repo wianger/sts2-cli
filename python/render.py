@@ -174,7 +174,7 @@ def all_tips(state: dict) -> list[dict]:
 
 def power(info: dict, detail: bool) -> Text:
     amount = info["amount"]
-    text = rich((info["name"], "red" if amount < 0 else "green"), f" {amount}" if amount else "")
+    text = rich((info["name"], "red" if info["debuff"] else "green"), f" {amount}" if amount else "")
     if detail:
         text.append(f" {icons(info['description'])}".replace("\n", " "), "dim")
     return text
@@ -213,11 +213,12 @@ def intent(info: dict) -> Text:
     return text
 
 
-def enemy(info: dict, among: list[dict]) -> Text:
-    """An enemy, its intents and its powers. Lines up with the enemies `among` it."""
-    label = f"[{info['index']}] " if "index" in info else f"{t('Defeated', '已倒下')} "
-    text = rich((label, "dim"), (pad(info["name"], max(cell_len(e["name"]) for e in among)), "bold"), "  ",
+def enemy(info: dict, among: list[dict], damage: int | None = None) -> Text:
+    """An enemy, its intents and its powers. Lines up with the enemies `among` it. `damage` previews an attack."""
+    text = rich((pad(info["name"], max(cell_len(e["name"]) for e in among)), "bold"), "  ",
                 health(info))
+    if damage is not None:
+        text.append(f"  → HP {max(0, info['hp'] - max(0, damage - info['block']))}", "bold red")
     for part in info["intents"] or []:
         text.append("  ").append_text(intent(part))
     return lines([text, *(rich("    ", power(p, detail=True)) for p in info["powers"] or [])])
@@ -231,6 +232,17 @@ def combat(state: dict) -> Text:
                   f"  {term('gameplay_ui', 'DRAW_PILE')} {state['draw_pile_count']}"
                   f"  {term('gameplay_ui', 'DISCARD_PILE')} {state['discard_pile_count']}"
                   f"  {t('Exhaust Pile', '消耗牌堆')} {state['exhaust_pile_count']}")]
+    if attacks := [part for e in state["enemies"] for part in e["intents"] or [] if part.get("damage") is not None]:
+        total = sum(part.get("total_damage", part["damage"]) for part in attacks)
+        through = max(0, total - (state["player"].get("block") or 0))
+        parts.append(rich("  ⚔ ", (t(f"Incoming damage {total}, {through} after your Block",
+                                      f"敌人将造成{total}点伤害，扣除当前格挡后{through}点"),
+                                    "bold red" if through >= state["player"]["hp"] else "red" if through else "green")))
+    if last := state["last_turn"]:
+        parts.append(Text("  " + t(f"Since your last turn: {last['damage_taken']} damage taken, "
+                                   f"{last['damage_blocked']} blocked",
+                                   f"上回合结束后：受到{last['damage_taken']}点伤害，"
+                                   f"格挡了{last['damage_blocked']}点"), "dim"))
     parts += [rich("  ", power(p, detail=True)) for p in state["player_powers"] or []]
     if osty := state.get("osty"):
         parts.append(rich(f"  🦴 {osty['name']}  ", health(osty)))
@@ -246,7 +258,8 @@ def combat(state: dict) -> Text:
     for i, info in enumerate(enemies):
         if i == 0 or any(e["powers"] for e in enemies):  # without powers they are a compact table
             parts.append(Text())
-        parts.append(enemy(info, enemies))
+        label = f"[{info['index']}] " if "index" in info else f"{t('Defeated', '已倒下')} "
+        parts.append(rich((label, "dim"), enemy(info, enemies)))
     return lines(parts)
 
 

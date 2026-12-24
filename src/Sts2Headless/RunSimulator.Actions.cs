@@ -360,8 +360,12 @@ public partial class RunSimulator
         return DetectDecisionPoint();
     }
 
+    /// <summary>In some fights every enemy is down for a moment before it comes back (Test Subject).</summary>
+    private static bool HasTarget(TargetType type) => type != TargetType.AnyEnemy
+        || CombatManager.Instance.DebugOnlyGetState()?.Enemies.Any(enemy => enemy.IsAlive) != false;
+
     /// <summary>The rule of the game's potion popup.</summary>
-    private static bool CanUse(PotionModel potion) => potion.PassesCustomUsabilityCheck
+    private static bool CanUse(PotionModel potion) => potion.PassesCustomUsabilityCheck && HasTarget(potion.TargetType)
         && (potion.Usage == PotionUsage.AnyTime || potion.Usage == PotionUsage.CombatOnly && CombatManager.Instance.IsInProgress);
 
     private Dictionary<string, object?> DoDiscardPotion(Player player, Dictionary<string, object?> args)

@@ -1,9 +1,11 @@
 using MegaCrit.Sts2.Core.Combat;
+using MegaCrit.Sts2.Core.Combat.History.Entries;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Powers;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
@@ -203,6 +205,7 @@ public partial class RunSimulator
             ["name"] = Text(p.Title),
             ["description"] = PowerDescription(p),
             ["amount"] = p.DisplayAmount,
+            ["debuff"] = p.TypeForCurrentAmount == PowerType.Debuff,
         }).ToList();
         return powers?.Count > 0 ? powers : null;
     }
@@ -259,6 +262,7 @@ public partial class RunSimulator
         var fields = new Dictionary<string, object?>
         {
             ["round"] = combat.RoundNumber,
+            ["last_turn"] = pcs.TurnNumber > 1 ? DamageAfterLastTurn(player) : null,
             ["energy"] = pcs.Energy,
             ["max_energy"] = pcs.MaxEnergy,
             ["hand"] = pcs.Hand.Cards.Select((card, i) => HandCardInfo(card, i, enemies)).ToList(),
@@ -310,6 +314,19 @@ public partial class RunSimulator
         return Decision("combat_play", fields);
     }
 
+    /// <summary>What hit the player between their last action of the previous turn and the start of this one.</summary>
+    private static Dictionary<string, object?> DamageAfterLastTurn(Player player)
+    {
+        var hits = CombatManager.Instance.History.Entries.Where(entry => entry.HappenedLastPlayerTurn(player)).Reverse()
+            .TakeWhile(entry => entry is not (CardPlayFinishedEntry or PotionUsedEntry))
+            .OfType<DamageReceivedEntry>().Where(entry => entry.Receiver == player.Creature).ToList();
+        return new()
+        {
+            ["damage_taken"] = hits.Sum(hit => hit.Result.UnblockedDamage),
+            ["damage_blocked"] = hits.Sum(hit => hit.Result.BlockedDamage),
+        };
+    }
+
     private static Dictionary<string, object?> EnemyInfo(Creature enemy, IReadOnlyList<Creature> players) => new()
     {
         ["id"] = enemy.Monster?.Id.Entry,
@@ -351,7 +368,7 @@ public partial class RunSimulator
             return shown;
         });
         info["index"] = index;
-        info["can_play"] = card.CanPlay(out _, out _);
+        info["can_play"] = card.CanPlay(out _, out _) && HasTarget(card.TargetType);
         info["target_type"] = card.TargetType.ToString();
         if (card.CurrentStarCost > 0) info["star_cost"] = card.CurrentStarCost;
 
