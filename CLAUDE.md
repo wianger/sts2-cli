@@ -70,6 +70,8 @@ Targets .NET 10 with `Lib.Harmony` from NuGet. The Harmony shipped with the game
 - `get_state` returns the current decision without acting; use it to recover after an `error` response.
 - `select_map_node` only accepts nodes listed in the current `map_select` choices.
 - Several `card_reward` decisions can follow one combat; every other action is rejected until each is taken or skipped.
+- `relic_reward` asks for each relic from a chest, fight, event or relic: `take_relic_reward` or `skip_relic_reward`.
+  Relics that the game does not let you skip (Neow's Bones) are taken without asking.
 - `potion_reward` appears when the belt is full: `discard_potion` or `use_potion` makes room, `skip_potion_reward` declines.
 - Rejected input returns an error and must not change anything. `leave_room` works only in shops and used rest sites.
 - Saving inside a room writes `_checkpoint`, the run as it was before entering it.

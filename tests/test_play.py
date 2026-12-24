@@ -178,3 +178,19 @@ def test_auto_play_reaches_the_end(lang, size):
         raise AssertionError("The run did not end")
 
     drive(PlayApp("Ironclad", f"auto-{lang}", auto=True, log=False, delay=0.001), script, size)
+
+
+def test_relic_rewards_can_be_taken_or_skipped():
+    async def script(app, pilot):
+        await reach(app, pilot, "map_select")
+        for key, gained in (("s", 0), ("0", 1)):
+            app.state = app.engine.send("enter_room", type="treasure")
+            app.show_state()
+            await pilot.pause()
+            relics = len(app.state["player"]["relics"])
+            assert prompt(app) == "Take this relic?"
+            await pilot.press(key)
+            await settle(app, pilot)
+            assert len(app.state["player"]["relics"]) == relics + gained
+
+    drive(PlayApp("Ironclad", "relic", log=False), script)

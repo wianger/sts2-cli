@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Entities.Merchant;
+using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
@@ -368,35 +369,45 @@ public partial class RunSimulator
     }
 
     /// <summary>
-    /// A potion reward needs a free slot. With a full belt, wait until the player makes room or skips it.
+    /// Whether the player takes the reward. Relics can be declined. A potion needs a free slot: with a full
+    /// belt, wait until the player makes room or skips it. Card rewards have their own prompt.
     /// </summary>
-    private async Task<bool> CanTakeReward(Reward reward)
+    private async Task<bool> WantsReward(Reward reward)
     {
+        if (reward is RelicReward relic) return await WantsRelic(relic.Relic!);
         if (reward is not PotionReward potion) return true;
         while (!potion.Player.HasOpenPotionSlots)
         {
-            var tcs = _pendingPotionTcs = new TaskCompletionSource<bool>();
+            var tcs = _pendingRewardTcs = new TaskCompletionSource<bool>();
             _pendingPotion = potion.Potion;
             if (!await tcs.Task) return false;
         }
         return true;
     }
 
-    private void RetryPotionReward() => AnswerPotionReward(true);
-
-    private void AnswerPotionReward(bool retry)
+    private Task<bool> WantsRelic(RelicModel relic)
     {
-        var tcs = _pendingPotionTcs;
-        _pendingPotion = null;
-        _pendingPotionTcs = null;
-        tcs?.SetResult(retry);
+        var tcs = _pendingRewardTcs = new TaskCompletionSource<bool>();
+        _pendingRelic = relic;
+        return tcs.Task;
     }
 
-    private Dictionary<string, object?> DoSkipPotionReward()
+    private void RetryPotionReward() => AnswerReward(true);
+
+    private void AnswerReward(bool take)
     {
-        if (_pendingPotion == null)
-            return Error("No pending potion reward");
-        AnswerPotionReward(false);
+        var tcs = _pendingRewardTcs;
+        _pendingPotion = null;
+        _pendingRelic = null;
+        _pendingRewardTcs = null;
+        tcs?.SetResult(take);
+    }
+
+    private Dictionary<string, object?> DoAnswerReward(AbstractModel? pending, bool take)
+    {
+        if (pending == null)
+            return Error("There is no such reward to take or skip");
+        AnswerReward(take);
         return DetectDecisionPoint();
     }
 

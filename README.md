@@ -89,6 +89,7 @@ what can be chosen:
 | `combat_play` | `play_card` (`card_index`, `target_index`), `end_turn`, `use_potion` / `discard_potion` (`potion_index`) |
 | `card_select` | `select_cards` (`indices`: `"0,2"`), `skip_select` if `can_skip` |
 | `card_reward` | `select_card_reward` (`card_index`), `skip_card_reward`, `card_reward_alternative` (`id`) |
+| `relic_reward` | `take_relic_reward`, `skip_relic_reward` |
 | `potion_reward` | the belt is full: `discard_potion`, `use_potion`, `skip_potion_reward` |
 | `bundle_select` | `select_bundle` (`bundle_index`) |
 | `event_choice` | `choose_option` (`option_index`) |
@@ -224,6 +225,7 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 | `combat_play` | `play_card` (`card_index`, `target_index`), `end_turn`, `use_potion` / `discard_potion` (`potion_index`) |
 | `card_select` | `select_cards` (`indices`: `"0,2"`), `skip_select` （`can_skip` 为真时） |
 | `card_reward` | `select_card_reward` (`card_index`), `skip_card_reward`, `card_reward_alternative` (`id`) |
+| `relic_reward` | `take_relic_reward`, `skip_relic_reward` |
 | `potion_reward` | 药水栏位已满：`discard_potion`, `use_potion`, `skip_potion_reward` |
 | `bundle_select` | `select_bundle` (`bundle_index`) |
 | `event_choice` | `choose_option` (`option_index`) |

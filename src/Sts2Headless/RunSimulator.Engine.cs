@@ -61,7 +61,7 @@ public partial class RunSimulator
         {
             var synchronizer = RunManager.Instance.RewardsSetSynchronizer;
             foreach (var reward in set.Rewards.ToList())
-                if (await Sim!.CanTakeReward(reward))
+                if (set.DisallowSkipping && reward is RelicReward || await Sim!.WantsReward(reward))
                     await synchronizer.SelectLocalReward(reward);
             if (!synchronizer.IsRewardsSetCompleted(set))
                 synchronizer.SkipLocalRewardsSet();

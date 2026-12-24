@@ -90,13 +90,15 @@ class Game:
                 state = self.act("skip_card_reward")
             elif dec == "bundle_select":
                 state = self.act("select_bundle", bundle_index=0)
+            elif dec == "relic_reward":
+                state = self.act("take_relic_reward")
             elif dec == "potion_reward":
                 state = self.act("skip_potion_reward")
             elif dec == "card_select":
                 if state.get("min_select", 0) == 0:
                     state = self.act("skip_select")
                 else:
-                    state = self.act("select_cards", indices="0")
+                    state = self.act("select_cards", indices=",".join(map(str, range(state["min_select"]))))
             else:
                 raise AssertionError(f"Unexpected state after Neow: {state}")
         return state

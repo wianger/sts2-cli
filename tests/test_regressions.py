@@ -192,6 +192,8 @@ def play_with_god_mode(game, ascension):
         elif decision == "card_select":
             count = max(1, state["min_select"])
             state = game.act("select_cards", indices=",".join(map(str, range(count))))
+        elif decision == "relic_reward":
+            state = game.act("take_relic_reward")
         elif decision == "potion_reward":
             state = game.act("skip_potion_reward")
         elif decision == "rest_site":
@@ -326,7 +328,7 @@ class TestGameplayWithoutUi:
                 break
             game.set_player(hp=900)
             state = game.auto_combat(state)
-        assert state["decision"] in ("card_reward", "map_select"), state
+        assert state["decision"] in ("relic_reward", "card_reward", "map_select"), state
 
     def test_stolen_card_is_returned(self, game):
         begin(game)

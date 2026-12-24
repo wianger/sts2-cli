@@ -39,6 +39,8 @@ def next_action(state: dict, rng: random.Random) -> tuple[str, dict]:
         return "choose_option", {"option_index": heal["index"]}
     if decision == "card_reward":
         return "select_card_reward", {"card_index": 0}
+    if decision == "relic_reward":
+        return "take_relic_reward", {}
     if decision == "potion_reward":
         return "discard_potion", {"potion_index": 0}
     if decision == "crystal_sphere":

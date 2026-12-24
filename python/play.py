@@ -122,6 +122,9 @@ def choices_for(state: dict) -> list[Choice]:
                     for a in state["alternatives"]]
         return choices + ([Choice(skip, "skip_card_reward", key="s")] if state["can_skip"] else [])
 
+    if decision == "relic_reward":
+        return [Choice(t("Take", "获得"), "take_relic_reward", key="0"), Choice(skip, "skip_relic_reward", key="s")]
+
     if decision == "potion_reward":
         return [*potion_choices(state), Choice(skip, "skip_potion_reward", key="s")]
 
@@ -168,6 +171,7 @@ def prompt_for(state: dict) -> str:
         "map_select": t("Choose a path", "选择路线"),
         "combat_play": t("Play a card", "出牌"),
         "card_reward": term("static_hover_tips", "CARD_REWARD.title"),
+        "relic_reward": t("Take this relic?", "要获得这件遗物吗？"),
         "potion_reward": t("Your potion slots are full. Make room or skip this potion.",
                            "药水栏位已满。请腾出位置，或跳过这瓶药水。"),
         "bundle_select": t("Choose a card pack", "选择一个卡牌包"),
@@ -539,7 +543,8 @@ class PlayApp(App):
             return decision == "combat_play"
         if action == "potions":
             return decision not in (None, "game_over", "crystal_sphere", "card_select", "card_reward",
-                                    "bundle_select", "potion_reward") and bool(self.state["player"]["potions"])
+                                    "bundle_select", "potion_reward", "relic_reward") \
+                and bool(self.state["player"]["potions"])
         if action == "tool":
             return decision == "crystal_sphere"
         if action == "back":

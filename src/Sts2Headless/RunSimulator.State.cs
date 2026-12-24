@@ -7,6 +7,7 @@ using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.HoverTips;
 using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
+using MegaCrit.Sts2.Core.Entities.TreasureRelicPicking;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Models.Cards;
 using MegaCrit.Sts2.Core.Models.Characters;
@@ -55,7 +56,7 @@ public partial class RunSimulator
             case MerchantRoom:
                 return ShopState();
             case TreasureRoom treasureRoom:
-                return TreasureState(treasureRoom, player);
+                return TreasureState(treasureRoom);
             case var room:
                 return Error($"Unsupported room: {room.GetType().Name}");
         }
@@ -87,6 +88,8 @@ public partial class RunSimulator
             return CardRewardState();
         if (_pendingPotion != null)
             return Decision("potion_reward", new() { ["potion"] = PotionInfo(_pendingPotion) });
+        if (_pendingRelic != null)
+            return Decision("relic_reward", new() { ["relic"] = RelicInfo(_pendingRelic) });
         if (_pendingMinigame != null)
             return CrystalSphereState(_pendingMinigame);
         return Decision("card_select", new()
@@ -378,10 +381,10 @@ public partial class RunSimulator
     {
         var set = new RewardsSet(player).WithRewardsFromRoom(combatRoom);
         await set.GenerateWithoutOffering();
-        // Everything except cards is taken automatically, before the card choices are shown.
+        // Gold and potions that fit are taken automatically; the card choices come last.
         foreach (var reward in set.Rewards.OrderBy(r => r is CardReward).ToList())
         {
-            if (!await CanTakeReward(reward) || !await reward.SelectUnsynchronized())
+            if (!await WantsReward(reward) || !await reward.SelectUnsynchronized())
                 reward.OnSkipped();
         }
     }
@@ -492,22 +495,43 @@ public partial class RunSimulator
         return info;
     }
 
-    /// <summary>Open the chest. There is nothing to choose, so the relic and the gold are taken at once.</summary>
-    private Dictionary<string, object?> TreasureState(TreasureRoom room, Player player)
+    private Dictionary<string, object?> TreasureState(TreasureRoom room)
     {
-        var picking = RunManager.Instance.TreasureRoomRelicSynchronizer;
-        if (picking.CurrentRelics?.FirstOrDefault() is { } relic)
+        if (_openedChest == room)
         {
-            // Picking ends the session, which has to happen before the next chest (#56). Handing over the
-            // relic is the job of a UI node in the game.
-            picking.PickRelicLocally(0);
             WaitForActionExecutor();
-            RelicCmd.Obtain(relic.ToMutable(), player).GetAwaiter().GetResult();
-            WaitForActionExecutor();
+            return LeaveRoom();
         }
-        room.DoNormalRewards().GetAwaiter().GetResult();
-        room.DoExtraRewardsIfNeeded().GetAwaiter().GetResult();
-        return LeaveRoom();
+        _openedChest = room;
+        _pendingRoomTask = Task.Run(() => OpenChest(room));
+        return DetectDecisionPoint();
+    }
+
+    /// <summary>The steps of the game's NTreasureRoom: gold, extra rewards, then the relic.</summary>
+    private async Task OpenChest(TreasureRoom room)
+    {
+        await room.DoNormalRewards();
+        await room.DoExtraRewardsIfNeeded();
+        var picking = RunManager.Instance.TreasureRoomRelicSynchronizer;
+        if (picking.CurrentRelics?.FirstOrDefault() is not { } relic) return;
+
+        // Picking or skipping ends the session, which has to happen before the next chest (#56).
+        if (!await WantsRelic(relic))
+        {
+            picking.SkipRelicLocally();
+            return;
+        }
+        var awarded = new TaskCompletionSource();
+        void OnAwarded(List<RelicPickingResult> results, bool isFinished) => awarded.TrySetResult();
+        picking.RelicsAwarded += OnAwarded;
+        try
+        {
+            picking.PickRelicLocally(0);
+            await awarded.Task;
+        }
+        finally { picking.RelicsAwarded -= OnAwarded; }
+        // Handing over the relic is the job of a UI node in the game.
+        await RelicCmd.Obtain(relic.ToMutable(), _runState!.Players[0]);
     }
 
     private Dictionary<string, object?> GameOverState(bool isVictory)

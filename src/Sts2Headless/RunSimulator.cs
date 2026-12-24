@@ -36,11 +36,13 @@ public partial class RunSimulator
     private IReadOnlyList<IReadOnlyList<CardModel>>? _pendingBundles;
     private TaskCompletionSource<IEnumerable<CardModel>>? _pendingBundleTcs;
 
-    // Potion reward waiting for a free slot. The result says whether to look at the belt again or give up.
+    // A relic to take or skip, or a potion waiting for a free slot. The result is false if it is skipped.
+    private RelicModel? _pendingRelic;
     private PotionModel? _pendingPotion;
-    private TaskCompletionSource<bool>? _pendingPotionTcs;
+    private TaskCompletionSource<bool>? _pendingRewardTcs;
 
     private RestSiteRoom? _usedRestSite;
+    private TreasureRoom? _openedChest;
 
     // Save of the run as it was before the current room; saving inside a room writes this one.
     private string? _checkpoint;
@@ -144,7 +146,9 @@ public partial class RunSimulator
                 "skip_select" => DoSkipSelect(),
                 "use_potion" => DoUsePotion(player, args),
                 "discard_potion" => DoDiscardPotion(player, args),
-                "skip_potion_reward" => DoSkipPotionReward(),
+                "skip_potion_reward" => DoAnswerReward(_pendingPotion, false),
+                "take_relic_reward" => DoAnswerReward(_pendingRelic, true),
+                "skip_relic_reward" => DoAnswerReward(_pendingRelic, false),
                 "leave_room" => DoLeaveRoom(),
                 _ => Error($"Unknown action: {action}"),
             };
@@ -156,7 +160,7 @@ public partial class RunSimulator
     }
 
     private bool HasPendingSelection => _cardSelector.HasPending || _cardSelector.HasPendingReward ||
-        _pendingMinigame != null || _pendingPotion != null || _pendingBundles != null;
+        _pendingMinigame != null || _pendingPotion != null || _pendingRelic != null || _pendingBundles != null;
 
     private bool AnswersPrompt(string action) => action switch
     {
@@ -165,6 +169,7 @@ public partial class RunSimulator
         "select_bundle" => _pendingBundles != null,
         "divine" => _pendingMinigame != null,
         "skip_potion_reward" or "discard_potion" or "use_potion" => _pendingPotion != null,
+        "take_relic_reward" or "skip_relic_reward" => _pendingRelic != null,
         _ => false,
     };
 
@@ -266,7 +271,8 @@ public partial class RunSimulator
         _pendingBundleTcs = null;
         _pendingMinigame = null;
         _pendingPotion = null;
-        _pendingPotionTcs = null;
+        _pendingRelic = null;
+        _pendingRewardTcs = null;
         _checkpoint = null;
         _cardSelector.Abandon();
     }

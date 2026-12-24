@@ -201,6 +201,8 @@ def scene(state: dict) -> Text:
     if decision == "card_reward" and state.get("gold_earned"):
         gold = term("gameplay_ui", "COMBAT_REWARD_GOLD").replace("{gold}", str(state["gold_earned"]))
         return rich((f"+ {gold}", "yellow"))
+    if decision == "relic_reward":
+        return item(state["relic"])
     if decision == "potion_reward":
         return item(state["potion"])
     return Text()
