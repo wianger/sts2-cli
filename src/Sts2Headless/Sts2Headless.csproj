@@ -13,26 +13,10 @@
     <PackageReference Include="Lib.Harmony" Version="2.4.3" />
   </ItemGroup>
 
-  <!-- Reference game DLL and its non-Godot dependencies -->
+  <!-- The game; its other dependencies are loaded from lib/ at run time -->
   <ItemGroup>
     <Reference Include="sts2">
       <HintPath>..\..\lib\sts2.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="SmartFormat">
-      <HintPath>..\..\lib\SmartFormat.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="SmartFormat.ZString">
-      <HintPath>..\..\lib\SmartFormat.ZString.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Sentry">
-      <HintPath>..\..\lib\Sentry.dll</HintPath>
-      <Private>false</Private>
-    </Reference>
-    <Reference Include="Steamworks.NET">
-      <HintPath>..\..\lib\Steamworks.NET.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

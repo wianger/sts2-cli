@@ -4,11 +4,12 @@ using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 using MegaCrit.Sts2.Core.Nodes.Events.Custom.CrystalSphere;
-using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Models;
-using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Modding;
 using MegaCrit.Sts2.Core.Models.Events;
 using MegaCrit.Sts2.Core.Models.Monsters;
+using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Audio.Debug;
 using MegaCrit.Sts2.Core.Nodes.Audio;
@@ -20,7 +21,6 @@ using MegaCrit.Sts2.Core.TestSupport;
 using HarmonyLib;
 using MegaCrit.Sts2.Core.Multiplayer.Serialization;
 using MegaCrit.Sts2.Core.Saves;
-using MegaCrit.Sts2.Core.Unlocks;
 
 namespace Sts2Headless;
 
@@ -34,63 +34,22 @@ public partial class RunSimulator
 
         TestMode.IsOn = true;
 
-        // The current engine requires mod discovery and assembly metadata even
-        // for unmodded runs. TestMode skips filesystem/workshop mod loading.
-        MegaCrit.Sts2.Core.Modding.ModManager.Initialize(
-            new MegaCrit.Sts2.Core.Modding.ModManagerFileIo(), null, null).GetAwaiter().GetResult();
-        MegaCrit.Sts2.Core.Modding.AssemblyInfo.Init();
+        // Required even without mods. TestMode skips the search for them.
+        ModManager.Initialize(new ModManagerFileIo(), null, null).GetAwaiter().GetResult();
+        AssemblyInfo.Init();
 
         // Install inline sync context on main thread
         SynchronizationContext.SetSynchronizationContext(_syncCtx);
 
-        // Initialize PlatformServices before anything touches PlatformUtil
-        try
-        {
-            // Try to access PlatformUtil to trigger its static init
-            // If it fails, it won't be available but most code checks SteamInitializer.Initialized
-            var _ = MegaCrit.Sts2.Core.Platform.PlatformUtil.PrimaryPlatform;
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"[WARN] PlatformUtil init: {ex.Message}");
-        }
-
-        // Initialize SaveManager with a dummy profile for save/load support
-        try { SaveManager.Instance.InitProfileId(0); }
-        catch (Exception ex) { Console.Error.WriteLine($"[WARN] SaveManager.InitProfileId: {ex.Message}"); }
-
-        // Initialize PrefsSave (FastMode etc.). build 23372702 reads PrefsSave.FastMode
-        // from many gameplay paths (e.g. Slice.OnPlay anim delay); without this the
-        // PrefsSave getter returns null and those paths NRE.
-        try { SaveManager.Instance.InitPrefsDataForTest(); }
-        catch (Exception ex) { Console.Error.WriteLine($"[WARN] SaveManager.InitPrefsDataForTest: {ex.Message}"); }
-
-        // Install the Task.Yield patch but keep SuppressYield=false by default.
-        // SuppressYield is toggled to true only during EndTurn to prevent boss fight deadlocks.
-        PatchTaskYield();
+        SaveManager.Instance.InitProfileId(0);
+        SaveManager.Instance.InitPrefsDataForTest(); // gameplay code reads settings such as FastMode
 
         // Initialize localization system (needed for events, cards, etc.)
         InitLocManager();
         ApplyUiPatches();
 
-        var subtypes = MegaCrit.Sts2.Core.Models.AbstractModelSubtypes.All;
-        int registered = 0, failed = 0;
-        for (int i = 0; i < subtypes.Count; i++)
-        {
-            try
-            {
-                ModelDb.Inject(subtypes[i]);
-                registered++;
-            }
-            catch (Exception ex)
-            {
-                failed++;
-                // Only log first few failures to reduce noise
-                if (failed <= 5)
-                    Console.Error.WriteLine($"[WARN] Failed to register {subtypes[i].Name}: {ex.GetType().Name}: {ex.Message}");
-            }
-        }
-        Console.Error.WriteLine($"[INFO] ModelDb: {registered} registered, {failed} failed out of {subtypes.Count}");
+        foreach (var type in AbstractModelSubtypes.All)
+            ModelDb.Inject(type);
 
         // Progress now resolves character models, so register ModelDb first.
         SaveManager.Instance.InitProgressData();
@@ -108,56 +67,7 @@ public partial class RunSimulator
                 synchronizer.SkipLocalRewardsSet();
         };
 
-        // Initialize net ID serialization cache (needed for combat actions)
-        try
-        {
-            ModelIdSerializationCache.Init();
-            Console.Error.WriteLine("[INFO] ModelIdSerializationCache initialized");
-        }
-        catch (Exception ex)
-        {
-            Console.Error.WriteLine($"[WARN] ModelIdSerializationCache.Init: {ex.Message}");
-        }
-    }
-
-    private Player? CreatePlayer(string characterName)
-    {
-        return characterName.ToLowerInvariant() switch
-        {
-            "fool" => Player.CreateForNewRun<Fool>(UnlockState.all, 1uL),
-            "ironclad" => Player.CreateForNewRun<Ironclad>(UnlockState.all, 1uL),
-            "silent" => Player.CreateForNewRun<Silent>(UnlockState.all, 1uL),
-            "defect" => Player.CreateForNewRun<Defect>(UnlockState.all, 1uL),
-            "regent" => Player.CreateForNewRun<Regent>(UnlockState.all, 1uL),
-            "necrobinder" => Player.CreateForNewRun<Necrobinder>(UnlockState.all, 1uL),
-            _ => null
-        };
-    }
-
-    private static void PatchTaskYield()
-    {
-        // `await Task.Yield()` then runs its continuation inline while SuppressYield is set.
-        var isCompleted = AccessTools.PropertyGetter(
-            typeof(System.Runtime.CompilerServices.YieldAwaitable.YieldAwaiter), "IsCompleted");
-        new Harmony("sts2headless.yieldpatch").Patch(isCompleted,
-            new HarmonyMethod(typeof(YieldPatches), nameof(YieldPatches.IsCompletedPrefix)));
-    }
-
-    internal static class YieldPatches
-    {
-        // Only suppress Task.Yield() when this flag is set (during end_turn processing)
-        public static volatile bool SuppressYield;
-
-        public static bool IsCompletedPrefix(ref bool __result)
-        {
-            if (SuppressYield)
-            {
-                __result = true;
-                return false;
-            }
-            return true; // Let normal Yield behavior run
-        }
-
+        ModelIdSerializationCache.Init(); // needed for combat actions
     }
 
     /// <summary>
@@ -188,6 +98,14 @@ public partial class RunSimulator
             var method = AccessTools.GetDeclaredMethods(type).Single(m => m.Name == name);
             harmony.Patch(AccessTools.AsyncMoveNext(method) ?? method, transpiler: dropUiCalls);
         }
+
+        // The only places where test mode changes the rules: fixed potion prices and fixed rewards.
+        foreach (var (type, name) in new[]
+                 {
+                     (typeof(MerchantPotionEntry), "CalcCost"), (typeof(Cauldron), "GenerateRewards"), (typeof(CallingBell), "GenerateRewards"),
+                 })
+            harmony.Patch(AccessTools.Method(type, name),
+                transpiler: new HarmonyMethod(typeof(UiPatches), nameof(UiPatches.WithoutTestMode)));
 
         foreach (var method in AccessTools.GetDeclaredMethods(typeof(CardSelectCmd))
                      .Where(m => m.Name.StartsWith("From") && m.Name != "FromChooseABundleScreen"))
@@ -224,6 +142,12 @@ public partial class RunSimulator
             typeof(NGame), typeof(NCombatRoom), typeof(NEventRoom), typeof(NEventLayout),
             typeof(NAudioManager), typeof(NDebugAudioManager),
         };
+
+        public static IEnumerable<CodeInstruction> WithoutTestMode(IEnumerable<CodeInstruction> code) => code
+            .MethodReplacer(AccessTools.PropertyGetter(typeof(TestMode), nameof(TestMode.IsOn)), AccessTools.Method(typeof(UiPatches), nameof(Skip)))
+            .MethodReplacer(AccessTools.PropertyGetter(typeof(TestMode), nameof(TestMode.IsOff)), AccessTools.Method(typeof(UiPatches), nameof(Always)));
+
+        private static bool Always() => true;
 
         /// <summary>Replace instance calls on UI singletons with popping their arguments.</summary>
         public static IEnumerable<CodeInstruction> DropUiCalls(IEnumerable<CodeInstruction> code)
@@ -265,10 +189,10 @@ public partial class RunSimulator
                 return false;
             }
 
-            // Store pending bundles for the main loop to present
-            Sim!._pendingBundles = bundles;
-            Sim._pendingBundleTcs = new TaskCompletionSource<IEnumerable<CardModel>>();
-            __result = Sim._pendingBundleTcs.Task;
+            var tcs = new TaskCompletionSource<IEnumerable<CardModel>>();
+            __result = tcs.Task;
+            Sim!._pendingBundleTcs = tcs;
+            Sim._pendingBundles = bundles; // last, because it opens the prompt
             return false;
         }
 

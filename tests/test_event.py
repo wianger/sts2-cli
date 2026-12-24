@@ -96,10 +96,8 @@ class TestEventSelectionContinuation:
         ("skip_card_reward", 0),
     ])
     def test_event_waits_through_consecutive_card_rewards(self, game, action, cards_added):
-        state = game.start(seed="neow-24")
+        state = game.choose_blessing("KALEIDOSCOPE")
         deck_before = state["player"]["deck_size"]
-        option = next(o for o in state["options"] if o["text_key"].endswith(".KALEIDOSCOPE"))
-        state = game.act("choose_option", option_index=option["index"])
 
         for _ in range(2):
             assert state["decision"] == "card_reward"
@@ -109,10 +107,8 @@ class TestEventSelectionContinuation:
         assert state["player"]["deck_size"] == deck_before + cards_added
 
     def test_event_finishes_after_bundle_selection(self, game):
-        state = game.start(seed="neow-18")
+        state = game.choose_blessing("SCROLL_BOXES")
         deck_before = state["player"]["deck_size"]
-        option = next(o for o in state["options"] if o["text_key"].endswith(".SCROLL_BOXES"))
-        state = game.act("choose_option", option_index=option["index"])
         assert state["decision"] == "bundle_select"
         chosen_names = [c["name"] for c in state["bundles"][0]["cards"]]
         deck_before_names = [c["name"] for c in state["player"]["deck"]]

@@ -114,7 +114,7 @@ public class Node : GodotObject
 
 public class SceneTree : MainLoop
 {
-    public new class SignalName : Node.SignalName
+    public class SignalName : Node.SignalName
     {
         public static new readonly StringName ProcessFrame = "process_frame";
     }

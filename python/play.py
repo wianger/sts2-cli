@@ -309,7 +309,7 @@ class PlayApp(App):
     # ─── Talking to the engine ───
 
     def start_run(self) -> None:
-        run_seed = self.seed or f"cli_{random.randint(1000, 9999)}"
+        run_seed = self.seed or "".join(random.choices("0123456789ABCDEFGHJKLMNPQRSTUVWXYZ", k=12))
         lang = t("en", "zh")
         if self.save_path:
             command = ("load_save", {"path": os.path.abspath(self.save_path), "lang": lang})
@@ -330,8 +330,8 @@ class PlayApp(App):
         try:
             if new_engine:
                 self.close_engine()
-                name = self.character or "continued"
-                self.engine = Engine(GameLogger(name, self.run_seed, enabled=self.log_enabled))
+                logger = GameLogger(self.character or "continued", self.run_seed) if self.log_enabled else None
+                self.engine = Engine(logger)
             response = self.engine.send(cmd, **fields)
             error = response if response["type"] == "error" else None
             if error and error.get("error_code") != "combat_turn_timeout" and not new_engine:
@@ -572,14 +572,19 @@ class PlayApp(App):
         self.look("get_piles", show)
 
     def look(self, cmd: str, screen: Callable[[dict], InfoScreen]) -> None:
-        """Read-only queries answer at once, so they need no worker."""
-        if self.busy:
-            return
-        data = self.engine.send(cmd)
-        if data["type"] == "error":
-            self.notify(data["message"], severity="error")
-        else:
+        if not self.busy and (data := self.query_engine(cmd)):
             self.push_screen(screen(data))
+
+    def query_engine(self, cmd: str, **fields) -> dict | None:
+        """Send a command that answers at once and so needs no worker. Failures are shown, not raised."""
+        try:
+            response = self.engine.send(cmd, **fields)
+        except EngineError as failure:
+            response = {"type": "error", "message": str(failure)}
+        if response["type"] == "error":
+            self.notify(response["message"], severity="error", timeout=8)
+            return None
+        return response
 
     def action_potions(self) -> None:
         if not self.busy:
@@ -602,12 +607,9 @@ class PlayApp(App):
     def save_and_quit(self) -> None:
         name = f"{(self.character or 'run').lower()}_{self.run_seed}_{datetime.now():%Y%m%d_%H%M%S}.save"
         path = os.path.abspath(self.save_path or os.path.join(SAVE_DIR, name.replace("/", "_")))
-        result = self.engine.send("write_continue_save", path=path)
-        if result.get("success"):
+        if self.query_engine("write_continue_save", path=path):
             self.saved_to = path
             self.exit()
-        else:
-            self.notify(t("Save failed: ", "存档失败：") + result["message"], severity="error")
 
 
 def main() -> None:

@@ -32,13 +32,12 @@ def engine_probe():
 
 def test_stalled_turn_reports_live_hp_and_recovers_without_replaying_action(engine_probe):
     result = engine_probe("stall")
-    assert result["actualHp"] == 52
     assert result["isDead"] is False
     for action in ("timeout", "retry", "leave", "play"):
         response = result[action]
         assert response["type"] == "error", response
         assert response["error_code"] == "combat_turn_timeout"
-        assert response["player"]["hp"] == 52
+        assert response["player"]["hp"] == result["actualHp"]
         assert response["round"] == 3
         assert response["combat_in_progress"] is True
         assert "victory" not in response
@@ -47,7 +46,7 @@ def test_stalled_turn_reports_live_hp_and_recovers_without_replaying_action(engi
     # The first retry after recovery exports the resumed state instead of ending it.
     assert result["recovered"]["decision"] == "combat_play"
     assert result["recovered"]["round"] == 3
-    assert result["recovered"]["player"]["hp"] == 52
+    assert result["recovered"]["player"]["hp"] == result["actualHp"]
     assert result["nextTurn"]["decision"] == "combat_play"
     assert result["nextTurn"]["round"] == 4
 

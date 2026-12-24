@@ -210,7 +210,7 @@ public class RichTextLabel : Control
 public class Button : Control
 {
     public string Text { get; set; } = "";
-    public event Action? Pressed;
+    public event Action? Pressed { add { } remove { } }
 }
 
 public class BaseButton : Control
@@ -312,7 +312,7 @@ public class DirAccess : GodotObject, IDisposable
 // Animation
 public class AnimationPlayer : Node
 {
-    public void Play(StringName name = default, double customBlend = -1, float customSpeed = 1f, bool fromEnd = false) { }
+    public void Play(StringName name = default!, double customBlend = -1, float customSpeed = 1f, bool fromEnd = false) { }
 }
 
 // Particles

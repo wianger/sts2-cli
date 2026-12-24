@@ -85,7 +85,7 @@ class Engine:
         self.logger = logger
         self.timeout = timeout
         # Never leave stderr on an unread pipe: the engine blocks once its buffer is full.
-        self._stderr = open(f"{logger.path}.stderr.log", "w") if logger and logger.path else subprocess.DEVNULL
+        self._stderr = open(f"{logger.path}.stderr.log", "w") if logger else subprocess.DEVNULL
         self.proc = subprocess.Popen(
             [find_dotnet() or "dotnet", ENGINE_DLL],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self._stderr,
@@ -113,7 +113,7 @@ class Engine:
     def send(self, cmd: str, **fields) -> dict:
         message = {"cmd": cmd, **fields}
         if self.logger:
-            self.logger.log_action(message)
+            self.logger.write("action", message)
         try:
             self.proc.stdin.write(json.dumps(message) + "\n")
             self.proc.stdin.flush()
@@ -121,7 +121,7 @@ class Engine:
             raise EngineError("The engine process ended") from None
         response = self._read()
         if self.logger:
-            self.logger.log_state(response)
+            self.logger.write("state", response)
         return response
 
     def act(self, action: str, **args) -> dict:

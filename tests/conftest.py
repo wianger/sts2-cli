@@ -41,8 +41,13 @@ class Game:
         cmd = {"cmd": "enter_room", "type": room_type, **kwargs}
         return self.send(cmd)
 
-    def set_draw_order(self, cards):
-        return self.send({"cmd": "set_draw_order", "cards": cards})
+    def choose_blessing(self, relic):
+        """Start a run whose first event offers this relic, and take it."""
+        for i in range(200):
+            for option in self.start(seed=f"NEOW{i}")["options"]:
+                if option["text_key"].endswith(f".{relic}"):
+                    return self.act("choose_option", option_index=option["index"])
+        raise AssertionError(f"{relic} was never offered")
 
     def close(self):
         self.engine.close()
@@ -97,9 +102,16 @@ class Game:
         return state
 
 
+@pytest.fixture(scope="session")
+def shared():
+    """One engine per test process: a run starts in milliseconds, an engine does not."""
+    games = [Game()]
+    yield games
+    games[0].close()
+
+
 @pytest.fixture
-def game():
-    """Each test gets an independent game process."""
-    g = Game()
-    yield g
-    g.close()
+def game(shared):
+    if shared[0].engine.proc.poll() is not None:
+        shared[0] = Game()
+    return shared[0]

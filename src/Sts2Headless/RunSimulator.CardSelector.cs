@@ -45,12 +45,10 @@ public partial class RunSimulator
             PendingMaxSelect = maxSelect;
             PendingPrompt = NextPrefs is { } prefs ? Text(prefs.Prompt) : null;
             PendingCanSkip = minSelect == 0 || NextPrefs is { Cancelable: true };
-            _pendingTcs = new TaskCompletionSource<IEnumerable<CardModel>>();
-
-            Console.Error.WriteLine($"[SIM] Card selection pending: {optList.Count} options, select {minSelect}-{maxSelect}");
-
-            // Return the task — the main loop will complete it
-            return _pendingTcs.Task;
+            // Publish it last: the main thread may answer, and clear the field, right away.
+            var tcs = new TaskCompletionSource<IEnumerable<CardModel>>();
+            _pendingTcs = tcs;
+            return tcs.Task;
         }
 
         public void ResolvePending(IEnumerable<CardModel> selected)

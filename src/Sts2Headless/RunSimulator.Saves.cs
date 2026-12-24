@@ -1,6 +1,3 @@
-using MegaCrit.Sts2.Core.Context;
-using MegaCrit.Sts2.Core.Map;
-using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.Saves;
@@ -10,14 +7,12 @@ namespace Sts2Headless;
 /// <summary>Loading and saving runs.</summary>
 public partial class RunSimulator
 {
-    public Dictionary<string, object?> LoadSave(string saveJson, string lang = "en")
+    public Dictionary<string, object?> LoadSave(string path, string lang)
     {
         try
         {
             EnsureModelDbInitialized();
-            SetLanguage(lang);
-
-            Log("Loading save file...");
+            var saveJson = File.ReadAllText(path);
 
             // Only the current format is supported; do not let the engine migrate older saves.
             var version = (int?)System.Text.Json.Nodes.JsonNode.Parse(saveJson)?["schema_version"];
@@ -30,68 +25,21 @@ public partial class RunSimulator
                 return Error($"Failed to parse save file: {readResult.Status} {readResult.ErrorMessage}");
 
             var save = readResult.SaveData;
-            Log($"Save loaded: seed={save.SerializableRng?.Seed}, act={save.CurrentActIndex}, ascension={save.Ascension}");
-
-            var loadedState = RunState.FromSerializable(save);
-            if (loadedState == null)
-                return Error("Failed to create RunState from save");
+            var loaded = RunState.FromSerializable(save);
             CleanUp();
-            _runState = loadedState;
-
-            Log($"RunState created, players={_runState.Players?.Count}");
-
-            var netService = new NetSingleplayerGameService();
+            SetLanguage(lang);
+            _runState = loaded;
             RunManager.Instance.SetUpSavedSingleplayer(_runState, save).GetAwaiter().GetResult();
-            LocalContext.NetId = netService.NetId;
-
             AttachToRun();
-
-            var savedRoom = _runState.CurrentRoom;
-
-            // Save visited coords before Launch (EnterAct will clear them)
-            var savedVisitedCoords = _runState.VisitedMapCoords?.ToList() ?? new List<MapCoord>();
-            var shouldResumeInitialNeow = save.CurrentActIndex == 0 && save.VisitedMapCoords.Count == 0
-                && save.ExtraFields.StartedWithNeow;
-            Log($"Save has {savedVisitedCoords.Count} visited coords");
-
             RunManager.Instance.Launch();
-            Log("Run launched");
 
-            if (savedRoom is MapRoom || savedRoom == null)
-            {
-                // Preserve Neow for saves created before the first blessing choice.
-                // Once the run has visited at least one map node, re-entering Act 1
-                // should not send the player back through the Ancient start node.
-                if (_runState.CurrentActIndex == 0 && savedVisitedCoords.Count > 0)
-                    _runState.ExtraFields.StartedWithNeow = false;
-                RunManager.Instance.EnterAct(_runState.CurrentActIndex, doTransition: false).GetAwaiter().GetResult();
-                _syncCtx.Pump();
-                Log($"Entered Act {_runState.CurrentActIndex}");
-
-                if (shouldResumeInitialNeow && _runState.Map?.StartingMapPoint != null)
-                {
-                    Log("Restoring initial Neow event");
-                    RunManager.Instance.EnterMapCoord(_runState.Map.StartingMapPoint.coord).GetAwaiter().GetResult();
-                    _syncCtx.Pump();
-                }
-
-                // EnterAct clears visited coords and ActFloor — restore them from save
-                if (savedVisitedCoords.Count > 0)
-                {
-                    if (_runState.VisitedMapCoords == null || _runState.VisitedMapCoords.Count == 0)
-                    {
-                        foreach (var coord in savedVisitedCoords)
-                            _runState.AddVisitedMapCoord(coord);
-                    }
-                    _runState.ActFloor = savedVisitedCoords.Count;
-                    var last = savedVisitedCoords[^1];
-                    Log($"Restored map position: floor={_runState.ActFloor}, coord=({last.col},{last.row})");
-                }
-            }
+            // Not EnterAct: that starts the act over and resets the path and the odds of unknown rooms.
+            RunManager.Instance.GenerateMap().GetAwaiter().GetResult();
+            _runState.ActFloor = save.VisitedMapCoords.Count;
+            if (save.VisitedMapCoords.Count == 0 && save.CurrentActIndex == 0) // the Ancient's blessing was still open
+                RunManager.Instance.EnterMapCoord(_runState.Map.StartingMapPoint.coord).GetAwaiter().GetResult();
             else
-            {
-                Log($"Preserving saved room: {savedRoom.GetType().Name}");
-            }
+                RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult();
 
             _checkpoint = saveJson;
             return DetectDecisionPoint();
@@ -111,15 +59,12 @@ public partial class RunSimulator
         return SaveManager.ToJson(save);
     }
 
-    public Dictionary<string, object?> SaveCheckpoint(string? outputPath)
+    public Dictionary<string, object?> SaveCheckpoint(string path)
     {
         try
         {
             if (_runState == null)
                 return Error("No active run to save");
-
-            if (string.IsNullOrEmpty(outputPath))
-                return Error("No output path specified for quit save");
 
             // Inside a room, save the state from before entering it. Combining the current gold and deck with
             // the previous map position would let a finished fight be replayed for its rewards.
@@ -129,21 +74,14 @@ public partial class RunSimulator
                 : _checkpoint;
             if (saveJson == null)
                 return Error("Cannot save: there is no state from before this room");
-            Log($"Serialized save: {saveJson.Length} chars");
 
-            var dir = System.IO.Path.GetDirectoryName(outputPath);
-            if (!string.IsNullOrEmpty(dir))
-                System.IO.Directory.CreateDirectory(dir);
-            System.IO.File.WriteAllText(outputPath, saveJson);
-            Log($"Save written to: {outputPath}");
-
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+            File.WriteAllText(path, saveJson);
             return new Dictionary<string, object?>
             {
                 ["type"] = "save_result",
                 ["success"] = true,
-                ["path"] = outputPath,
-                ["size"] = saveJson.Length,
-                ["room_type"] = currentRoom?.GetType().Name,
+                ["path"] = path,
             };
         }
         catch (Exception ex)

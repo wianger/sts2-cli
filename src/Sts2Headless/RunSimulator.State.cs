@@ -1,14 +1,20 @@
 using MegaCrit.Sts2.Core.Combat;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Entities.Cards;
+using MegaCrit.Sts2.Core.Entities.Creatures;
+using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Entities.Players;
 using MegaCrit.Sts2.Core.HoverTips;
+using MegaCrit.Sts2.Core.Localization;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Models;
+using MegaCrit.Sts2.Core.Models.Cards;
+using MegaCrit.Sts2.Core.Models.Characters;
+using MegaCrit.Sts2.Core.Models.Powers;
+using MegaCrit.Sts2.Core.MonsterMoves.Intents;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
-using MegaCrit.Sts2.Core.Entities.Creatures;
 
 namespace Sts2Headless;
 
@@ -23,137 +29,80 @@ public partial class RunSimulator
         WaitForRoomTask();
 
         var player = _runState.Players[0];
-
-        // Check game over (death)
-        if (player.Creature != null && player.Creature.IsDead)
-        {
+        if (player.Creature.IsDead)
             return GameOverState(false);
-        }
+        if (HasPendingSelection)
+            return PromptState();
 
-        // Check if there's a pending bundle selection (Scroll Boxes: pick 1 of N packs)
-        if (_pendingBundles != null && _pendingBundleTcs != null && !_pendingBundleTcs.Task.IsCompleted)
+        switch (_runState.CurrentRoom)
         {
-            var bundles = _pendingBundles.Select((bundle, i) => new Dictionary<string, object?>
-            {
-                ["index"] = i,
-                ["cards"] = bundle.Select(CardInfo).ToList(),
-            }).ToList();
-
-            return new Dictionary<string, object?>
-            {
-                ["type"] = "decision",
-                ["decision"] = "bundle_select",
-                ["context"] = RunContext(),
-                ["bundles"] = bundles,
-                ["player"] = PlayerSummary(player),
-            };
+            case null or MapRoom:
+                return MapSelectState();
+            case CombatRoom combatRoom:
+                WaitForActionExecutor();
+                // Start-of-turn effects (Tools of the Trade) open their selection while waiting.
+                if (!WaitForTurn(IsPlayPhase))
+                    return CombatTurnTimeoutState(player);
+                if (player.Creature.IsDead)
+                    return GameOverState(false);
+                if (HasPendingSelection)
+                    return PromptState();
+                return CombatManager.Instance.IsInProgress ? CombatPlayState(player) : DetectPostCombatState(player, combatRoom);
+            case EventRoom:
+                return EventChoiceState();
+            case RestSiteRoom restRoom:
+                return RestSiteState(restRoom);
+            case MerchantRoom:
+                return ShopState();
+            case TreasureRoom treasureRoom:
+                return TreasureState(treasureRoom, player);
+            case var room:
+                return Error($"Unsupported room: {room.GetType().Name}");
         }
-
-        if (_cardSelector.HasPendingReward)
-            return CardRewardState(player);
-
-        if (_pendingPotion != null)
-            return new Dictionary<string, object?>
-            {
-                ["type"] = "decision",
-                ["decision"] = "potion_reward",
-                ["context"] = RunContext(),
-                ["potion"] = PotionInfo(_pendingPotion),
-                ["player"] = PlayerSummary(player),
-            };
-
-        if (_pendingMinigame != null)
-            return CrystalSphereState(_pendingMinigame, player);
-
-        if (_cardSelector.HasPending)
-            return CardSelectState(player);
-
-        // Check if RunManager reports game over (victory)
-        if (RunManager.Instance.IsGameOver)
-        {
-            return GameOverState(true);
-        }
-
-        var room = _runState.CurrentRoom;
-
-        // Map room — need to select a node
-        if (room is MapRoom || room == null)
-        {
-            return MapSelectState();
-        }
-
-        // Combat room
-        if (room is CombatRoom combatRoom)
-        {
-            // With Task.Yield() patched, combat init should be synchronous
-            _syncCtx.Pump();
-            WaitForActionExecutor();
-
-            // Start-of-turn effects (Tools of the Trade) open their selection during the pump above.
-            if (_cardSelector.HasPending)
-                return CardSelectState(player);
-
-            if (CombatManager.Instance.IsInProgress && IsPlayPhase())
-            {
-                return CombatPlayState(player);
-            }
-            if (!CombatManager.Instance.IsInProgress || (player.Creature != null && player.Creature.IsDead))
-            {
-                return DetectPostCombatState(player, combatRoom);
-            }
-            // Fallback: brief wait
-            for (int i = 0; i < 20; i++)
-            {
-                _syncCtx.Pump();
-                Thread.Sleep(5);
-                if (IsPlayPhase()) return CombatPlayState(player);
-                if (!CombatManager.Instance.IsInProgress) return DetectPostCombatState(player, combatRoom);
-            }
-            return CombatPlayState(player);
-        }
-
-        // Event room
-        if (room is EventRoom eventRoom)
-        {
-            return EventChoiceState(eventRoom);
-        }
-
-        // Rest site
-        if (room is RestSiteRoom restRoom)
-        {
-            return RestSiteState(restRoom);
-        }
-
-        // Merchant/Shop
-        if (room is MerchantRoom merchantRoom)
-        {
-            return ShopState(merchantRoom, player);
-        }
-
-        // Treasure room
-        if (room is TreasureRoom treasureRoom)
-        {
-            return TreasureState(treasureRoom);
-        }
-
-        return Error($"Unsupported room: {room.GetType().Name}");
     }
 
-    private Dictionary<string, object?> CardSelectState(Player player) => new()
+    /// <summary>A decision response: the common fields plus the ones of this decision.</summary>
+    private Dictionary<string, object?> Decision(string name, Dictionary<string, object?> fields)
     {
-        ["type"] = "decision",
-        ["decision"] = "card_select",
-        ["context"] = RunContext(),
-        ["cards"] = _cardSelector.PendingOptions!.Select(IndexedCardInfo).ToList(),
-        ["min_select"] = _cardSelector.PendingMinSelect,
-        ["max_select"] = _cardSelector.PendingMaxSelect,
-        ["can_skip"] = _cardSelector.PendingCanSkip,
-        ["prompt"] = _cardSelector.PendingPrompt,
-        ["player"] = PlayerSummary(player),
-    };
+        fields["type"] = "decision";
+        fields["decision"] = name;
+        fields["context"] = RunContext();
+        fields.TryAdd("player", PlayerSummary(_runState!.Players[0]));
+        return fields;
+    }
+
+    /// <summary>The open prompt of an effect that waits for the player.</summary>
+    private Dictionary<string, object?> PromptState()
+    {
+        if (_pendingBundles != null)
+            return Decision("bundle_select", new()
+            {
+                ["bundles"] = _pendingBundles.Select((bundle, i) => new Dictionary<string, object?>
+                {
+                    ["index"] = i,
+                    ["cards"] = bundle.Select(CardInfo).ToList(),
+                }).ToList(),
+            });
+        if (_cardSelector.HasPendingReward)
+            return CardRewardState();
+        if (_pendingPotion != null)
+            return Decision("potion_reward", new() { ["potion"] = PotionInfo(_pendingPotion) });
+        if (_pendingMinigame != null)
+            return CrystalSphereState(_pendingMinigame);
+        return Decision("card_select", new()
+        {
+            ["cards"] = _cardSelector.PendingOptions!.Select(IndexedCardInfo).ToList(),
+            ["min_select"] = _cardSelector.PendingMinSelect,
+            ["max_select"] = _cardSelector.PendingMaxSelect,
+            ["can_skip"] = _cardSelector.PendingCanSkip,
+            ["prompt"] = _cardSelector.PendingPrompt,
+        });
+    }
 
     /// <summary>The fields every exported card has, whatever screen it is on.</summary>
-    private static Dictionary<string, object?> CardInfo(CardModel card)
+    private static Dictionary<string, object?> CardInfo(CardModel card) => CardInfo(card, PileType.None);
+
+    private static Dictionary<string, object?> CardInfo(CardModel card, PileType pile)
     {
         var info = new Dictionary<string, object?>
         {
@@ -163,7 +112,7 @@ public partial class RunSimulator
             ["type"] = card.Type.ToString(),
             ["rarity"] = card.Rarity.ToString(),
             ["upgraded"] = card.IsUpgraded,
-            ["description"] = Description(card),
+            ["description"] = Description(card, pile),
             ["stats"] = BaseStats(card),
             ["keywords"] = Keywords(card) is { Count: > 0 } keywords ? keywords : null,
         };
@@ -222,7 +171,7 @@ public partial class RunSimulator
             ["id"] = p.Id.Entry,
             ["name"] = Text(p.Title),
             ["description"] = PowerDescription(p),
-            ["amount"] = p.Amount,
+            ["amount"] = p.DisplayAmount,
         }).ToList();
         return powers?.Count > 0 ? powers : null;
     }
@@ -244,309 +193,160 @@ public partial class RunSimulator
     /// </summary>
     private IEnumerable<MapPoint> TravelablePoints()
     {
-        var map = _runState?.Map;
-        if (map == null) return Enumerable.Empty<MapPoint>();
         var current = _runState!.CurrentMapPoint;
-        if (current == null) return new[] { map.StartingMapPoint };
+        if (current == null) return [_runState.Map.StartingMapPoint];
         // The free-travel rule looks at grid rows only, so boss nodes always come from the edges.
         return MapTravel.GetTravelablePointsFrom(_runState, current).Union(
             current.Children.Where(c => c.PointType == MapPointType.Boss));
     }
 
-    private Dictionary<string, object?> MapSelectState()
+    private Dictionary<string, object?> MapSelectState() => Decision("map_select", new()
     {
-        var map = _runState?.Map;
-        if (map == null)
-        {
-            Log("Map is null, generating...");
-            try
-            {
-                RunManager.Instance.GenerateMap().GetAwaiter().GetResult();
-                _syncCtx.Pump();
-                map = _runState?.Map;
-            }
-            catch (Exception ex)
-            {
-                Log($"GenerateMap failed: {ex.Message}");
-            }
-            if (map == null)
-                return Error("No map available");
-        }
-        var choices = TravelablePoints().Select(point => new Dictionary<string, object?>
-        {
-            ["col"] = (int)point.coord.col,
-            ["row"] = (int)point.coord.row,
-            ["type"] = point.PointType.ToString(),
-        }).ToList();
+        ["choices"] = TravelablePoints().Select(MapNode).ToList(),
+    });
 
-        return new Dictionary<string, object?>
-        {
-            ["type"] = "decision",
-            ["decision"] = "map_select",
-            ["context"] = RunContext(),
-            ["choices"] = choices,
-            ["player"] = PlayerSummary(_runState!.Players[0]),
-            ["act"] = _runState.CurrentActIndex + 1,
-            ["act_name"] = Text(_runState.Act.Title),
-            ["floor"] = _runState.ActFloor,
-        };
-    }
+    private static Dictionary<string, object?> MapNode(MapPoint point) => new()
+    {
+        ["col"] = point.coord.col,
+        ["row"] = point.coord.row,
+        ["type"] = point.PointType.ToString(),
+    };
 
     private Dictionary<string, object?> CombatPlayState(Player player)
     {
-        var pcs = player.PlayerCombatState;
-        var combatState = CombatManager.Instance.DebugOnlyGetState();
+        var pcs = player.PlayerCombatState!;
+        var combat = CombatManager.Instance.DebugOnlyGetState()!;
+        // The same order as TryPickEnemy uses, so an index means the same enemy everywhere.
+        var enemies = combat.Enemies.Where(e => e.IsAlive).ToList();
 
-        // Track last known HP for accurate game_over reporting (BUG-005)
-        if (player.Creature != null && player.Creature.CurrentHp > 0)
-            _lastKnownHp = player.Creature.CurrentHp;
-
-        // Alive enemies in the same order play_card's AnyEnemy targeting uses, so
-        // damage_by_target[i].target_index aligns with the target_index clients pass.
-        var aliveEnemiesForTargeting = combatState?.Enemies?
-            .Where(e => e != null && e.IsAlive).ToList() ?? new();
-
-        var hand = pcs?.Hand?.Cards?.Select((c, i) =>
+        var fields = new Dictionary<string, object?>
         {
-            // Export the *currently resolved* stat values, not the card base: refresh the
-            // DynamicVar previews (mirrors NCard.UpdateVisuals) so damage reflects Strength/Weak,
-            // block reflects Frail, calculateddamage reflects current Block, etc. ClearPreview
-            // resets PreviewValue to BaseValue, and only damage/block/calculated vars override it,
-            // so reading PreviewValue uniformly is safe. Issues #65 #69 #70 #71 #74 #75.
-            var stats = new Dictionary<string, object?>();
-            var description = "";
-            try
+            ["round"] = combat.RoundNumber,
+            ["energy"] = pcs.Energy,
+            ["max_energy"] = pcs.MaxEnergy,
+            ["hand"] = pcs.Hand.Cards.Select((card, i) => HandCardInfo(card, i, enemies)).ToList(),
+            ["enemies"] = enemies.Select((e, i) => new Dictionary<string, object?>
             {
-                c.DynamicVars.ClearPreview();
-                c.UpdateDynamicVarPreview(
-                    MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.Normal,
-                    c.CurrentTarget, c.DynamicVars);
-                foreach (var dv in c.DynamicVars.Values)
-                {
-                    stats[dv.Name.ToLowerInvariant()] = (int)dv.PreviewValue;
-                }
-                description = Description(c, PileType.Hand);
-                // Restore the live card to base state. UpdateDynamicVarPreview mutates the
-                // card's preview (and for self-cost cards like Momentum Strike, leaving it in
-                // preview state corrupts the subsequent PlayCardAction — card stays in hand).
-                c.DynamicVars.ClearPreview();
-            }
-            catch { }
-
-            // Per-target resolved damage for attack cards: the scalar `stats` above use the
-            // card's CurrentTarget, but a single value can't capture target-specific modifiers
-            // (Vulnerable #60, Slow #77) or conditional hit counts (Dismantle #78, X-cost
-            // Whirlwind #82). Re-run the preview per enemy via MultiCreatureTargeting, the same
-            // path the game uses to draw multi-target previews, and read the resolved vars.
-            List<Dictionary<string, object?>>? damageByTarget = null;
-            if (c.Type == CardType.Attack && aliveEnemiesForTargeting.Count > 0
-                && (c.TargetType == TargetType.AnyEnemy || c.TargetType == TargetType.AllEnemies))
-            {
-                damageByTarget = new List<Dictionary<string, object?>>();
-                for (int ti = 0; ti < aliveEnemiesForTargeting.Count; ti++)
-                {
-                    var tgt = aliveEnemiesForTargeting[ti];
-                    try
-                    {
-                        c.DynamicVars.ClearPreview();
-                        c.UpdateDynamicVarPreview(
-                            MegaCrit.Sts2.Core.Entities.Cards.CardPreviewMode.MultiCreatureTargeting,
-                            tgt, c.DynamicVars);
-                        var tstats = new Dictionary<string, object?>();
-                        foreach (var dv in c.DynamicVars.Values)
-                            tstats[dv.Name.ToLowerInvariant()] = (int)dv.PreviewValue;
-
-                        // Per-hit damage = calculateddamage (override cards) or damage.
-                        int? perHit = tstats.TryGetValue("calculateddamage", out var cdv) && cdv is int cdi && cdi > 0
-                            ? cdi
-                            : (tstats.TryGetValue("damage", out var dv2) && dv2 is int di ? di : (int?)null);
-                        // Hit count: explicit `repeat` var if present, else for X-cost attacks
-                        // the hit count is the current X (= available energy), e.g. Whirlwind (#82).
-                        int repeat = tstats.TryGetValue("repeat", out var rv) && rv is int ri && ri > 0 ? ri : 1;
-                        if (repeat == 1 && c.EnergyCost?.CostsX == true && pcs != null)
-                            repeat = pcs.Energy;
-                        // Dismantle hits twice when the target is Vulnerable (#78). The doubled
-                        // hit count lives in Dismantle.OnPlay, not in any DynamicVar preview or
-                        // the Hook.ModifyAttackHitCount path (which needs an AttackCommand we
-                        // don't have at preview time), so it's special-cased by card entry.
-                        if (repeat == 1 && c.Id.Entry == "DISMANTLE" && tgt.Powers != null
-                            && tgt.Powers.Any(p => p?.Id.Entry == "VULNERABLE_POWER"))
-                            repeat = 2;
-
-                        var row = new Dictionary<string, object?>
-                        {
-                            ["target_index"] = ti,
-                            ["name"] = tgt.Name,
-                        };
-                        if (perHit != null) row["damage"] = perHit;
-                        if (repeat > 1)
-                        {
-                            row["repeat"] = repeat;
-                            if (perHit != null) row["total_damage"] = perHit * repeat;
-                        }
-                        damageByTarget.Add(row);
-                    }
-                    catch { }
-                    finally { c.DynamicVars.ClearPreview(); }
-                }
-            }
-
-            // Use CurrentStarCost (combat-modified) for UI/can_play; BaseStarCost ignores temporary reductions.
-            var starCost = c.CurrentStarCost;
-            var cardInfo = CardInfo(c);
-            cardInfo["index"] = i;
-            if (description != "") cardInfo["description"] = description;
-            cardInfo["can_play"] = c.CanPlay(out _, out _);
-            cardInfo["target_type"] = c.TargetType.ToString();
-            cardInfo["stats"] = stats.Count > 0 ? stats : null;
-            if (starCost > 0)
-            {
-                cardInfo["star_cost"] = starCost;
-                // BUG-007: Override can_play for star-cost cards when player lacks stars
-                if (pcs != null && pcs.Stars < starCost)
-                    cardInfo["can_play"] = false;
-            }
-            if (damageByTarget != null && damageByTarget.Count > 0)
-                cardInfo["damage_by_target"] = damageByTarget;
-            return cardInfo;
-        }).ToList() ?? new();
-
-        var playerCreatures = combatState?.PlayerCreatures?.ToList();
-
-        var enemies = combatState?.Enemies?
-            .Where(e => e != null && e.IsAlive)
-            .Select((e, i) =>
-            {
-                // Extract detailed intent info
-                var intents = new List<Dictionary<string, object?>>();
-                try
-                {
-                    if (e.Monster?.NextMove?.Intents != null)
-                    {
-                        foreach (var intent in e.Monster.NextMove.Intents)
-                        {
-                            var intentInfo = new Dictionary<string, object?>
-                            {
-                                ["type"] = intent.IntentType.ToString(),
-                            };
-                            // Get damage for attack intents
-                            if (intent is MegaCrit.Sts2.Core.MonsterMoves.Intents.AttackIntent atk && playerCreatures != null)
-                            {
-                                try
-                                {
-                                    // For multi-hit attacks, expose per-hit `damage` (matching the
-                                    // game's intent description, which pairs GetSingleDamage with
-                                    // Repeat) plus an explicit `total_damage`. Reporting the total in
-                                    // `damage` while also reporting `hits` let clients compute
-                                    // damage*hits and double-count incoming damage (#67).
-                                    var hits = atk.Repeats;
-                                    if (hits > 1)
-                                    {
-                                        intentInfo["damage"] = atk.GetSingleDamage(playerCreatures, e);
-                                        intentInfo["hits"] = hits;
-                                        intentInfo["total_damage"] = atk.GetTotalDamage(playerCreatures, e);
-                                    }
-                                    else
-                                    {
-                                        intentInfo["damage"] = atk.GetTotalDamage(playerCreatures, e);
-                                    }
-                                }
-                                catch { }
-                            }
-                            if (playerCreatures != null && intent.HasIntentTip)
-                                intentInfo["description"] = Plain(intent.GetHoverTip(playerCreatures, e).Description);
-                            intents.Add(intentInfo);
-                        }
-                    }
-                }
-                catch { }
-
-                return new Dictionary<string, object?>
-                {
-                    ["index"] = i,
-                    ["id"] = e.Monster?.Id.Entry,
-                    ["name"] = e.Name,
-                    ["hp"] = e.CurrentHp,
-                    ["max_hp"] = e.MaxHp,
-                    ["block"] = e.Block,
-                    ["intents"] = intents.Count > 0 ? intents : null,
-                    ["intends_attack"] = e.Monster?.IntendsToAttack ?? false,
-                    ["powers"] = Powers(e),
-                };
-            }).ToList() ?? new();
-
-        var result = new Dictionary<string, object?>
-        {
-            ["type"] = "decision",
-            ["decision"] = "combat_play",
-            ["context"] = RunContext(),
-            ["round"] = combatState?.RoundNumber ?? 0,
-            ["energy"] = pcs?.Energy ?? 0,
-            ["max_energy"] = pcs?.MaxEnergy ?? 0,
-            ["hand"] = hand,
-            ["enemies"] = enemies,
-            ["player"] = PlayerSummary(player),
+                ["index"] = i,
+                ["id"] = e.Monster?.Id.Entry,
+                ["name"] = e.Name,
+                ["hp"] = e.CurrentHp,
+                ["max_hp"] = e.MaxHp,
+                ["block"] = e.Block,
+                ["intents"] = e.Monster?.NextMove?.Intents.Select(intent => IntentInfo(intent, e, combat.PlayerCreatures)).ToList()
+                    is { Count: > 0 } intents ? intents : null,
+                ["powers"] = Powers(e),
+            }).ToList(),
             ["player_powers"] = Powers(player.Creature),
-            ["draw_pile_count"] = pcs?.DrawPile?.Cards?.Count ?? 0,
-            ["discard_pile_count"] = pcs?.DiscardPile?.Cards?.Count ?? 0,
-            ["exhaust_pile_count"] = pcs?.ExhaustPile?.Cards?.Count ?? 0,
+            ["draw_pile_count"] = pcs.DrawPile.Cards.Count,
+            ["discard_pile_count"] = pcs.DiscardPile.Cards.Count,
+            ["exhaust_pile_count"] = pcs.ExhaustPile.Cards.Count,
         };
 
-        // Character-specific mechanics
+        if (pcs.OrbQueue.Orbs.Count > 0)
+        {
+            fields["orbs"] = pcs.OrbQueue.Orbs.Select((orb, i) => new Dictionary<string, object?>
+            {
+                ["index"] = i,
+                ["name"] = Text(orb.Title),
+                ["type"] = orb.GetType().Name.Replace("Orb", ""),
+                ["passive"] = (int)orb.PassiveVal,
+                ["evoke"] = (int)orb.EvokeVal,
+            }).ToList();
+            fields["orb_slots"] = pcs.OrbQueue.Capacity;
+        }
+        if (pcs.Stars > 0 || player.Character is Regent)
+            fields["stars"] = pcs.Stars;
+        if (pcs.Arrows.Count > 0)
+            fields["arrows"] = new Dictionary<string, object?> { ["available"] = pcs.AvailableArrowCount, ["total"] = pcs.Arrows.Count };
+        if (player.Osty is { } osty)
+            fields["osty"] = new Dictionary<string, object?>
+            {
+                ["name"] = osty.Name,
+                ["hp"] = osty.CurrentHp,
+                ["max_hp"] = osty.MaxHp,
+                ["block"] = osty.Block,
+                ["alive"] = osty.IsAlive,
+            };
+        return Decision("combat_play", fields);
+    }
+
+    private static Dictionary<string, object?> IntentInfo(AbstractIntent intent, Creature enemy, IReadOnlyList<Creature> players)
+    {
+        var info = new Dictionary<string, object?> { ["type"] = intent.IntentType.ToString() };
+        if (intent is AttackIntent attack)
+        {
+            // "damage" is per hit, like in the game's intent description (#67).
+            info["damage"] = attack.GetSingleDamage(players, enemy);
+            if (attack.Repeats > 1)
+            {
+                info["hits"] = attack.Repeats;
+                info["total_damage"] = attack.GetTotalDamage(players, enemy);
+            }
+        }
+        if (intent.HasIntentTip)
+            info["description"] = Plain(intent.GetHoverTip(players, enemy).Description);
+        return info;
+    }
+
+    /// <summary>A card in hand, with the values it would have if it were played now.</summary>
+    private static Dictionary<string, object?> HandCardInfo(CardModel card, int index, List<Creature> enemies)
+    {
+        // The preview fills in Strength, Weak, Frail, the current Block and so on (#65 #69 #70 #71 #74 #75).
+        var info = WithPreview(card, CardPreviewMode.Normal, card.CurrentTarget, stats =>
+        {
+            var shown = CardInfo(card, PileType.Hand);
+            shown["stats"] = stats.Count > 0 ? stats : null;
+            return shown;
+        });
+        info["index"] = index;
+        info["can_play"] = card.CanPlay(out _, out _);
+        info["target_type"] = card.TargetType.ToString();
+        if (card.CurrentStarCost > 0) info["star_cost"] = card.CurrentStarCost;
+
+        // One value cannot capture target-specific modifiers (Vulnerable #60, Slow #77), so repeat
+        // the preview for each enemy, as the game does for cards with several targets.
+        if (card.Type == CardType.Attack && card.TargetType is TargetType.AnyEnemy or TargetType.AllEnemies)
+            info["damage_by_target"] = enemies.Select((enemy, i) =>
+                WithPreview(card, CardPreviewMode.MultiCreatureTargeting, enemy, stats => DamageRow(card, stats, enemy, i))).ToList();
+        return info;
+    }
+
+    /// <summary>
+    /// Read a card while its preview values are set. The preview lives on the card itself and has to be
+    /// cleared again, or playing the card fails (Momentum Strike).
+    /// </summary>
+    private static T WithPreview<T>(CardModel card, CardPreviewMode mode, Creature? target, Func<Dictionary<string, object?>, T> read)
+    {
+        card.DynamicVars.ClearPreview();
         try
         {
-            // Defect: Orbs
-            var orbQueue = pcs?.OrbQueue;
-            if (orbQueue?.Orbs?.Count > 0)
-            {
-                result["orbs"] = orbQueue.Orbs.Select((orb, i) => new Dictionary<string, object?>
-                {
-                    ["index"] = i,
-                    ["name"] = Text(orb.Title),
-                    ["type"] = orb.GetType().Name.Replace("Orb", ""),
-                    ["passive"] = (int)orb.PassiveVal,
-                    ["evoke"] = (int)orb.EvokeVal,
-                }).ToList();
-                result["orb_slots"] = orbQueue.Capacity;
-            }
-
-            // Regent: Stars
-            if (pcs != null && pcs.Stars >= 0 && player.Character?.Id.Entry == "REGENT")
-            {
-                result["stars"] = pcs.Stars;
-            }
-
-            // Necrobinder: Osty (minion)
-            var osty = player.Osty;
-            if (osty != null)
-            {
-                result["osty"] = new Dictionary<string, object?>
-                {
-                    ["name"] = osty.Name,
-                    ["hp"] = osty.CurrentHp,
-                    ["max_hp"] = osty.MaxHp,
-                    ["block"] = osty.Block,
-                    ["alive"] = osty.IsAlive,
-                };
-            }
-            else if (player.Character?.Id.Entry == "NECROBINDER")
-            {
-                result["osty"] = new Dictionary<string, object?> { ["alive"] = false };
-            }
+            card.UpdateDynamicVarPreview(mode, target, card.DynamicVars);
+            return read(card.DynamicVars.Values.ToDictionary(v => v.Name.ToLowerInvariant(), v => (object?)(int)v.PreviewValue));
         }
-        catch (Exception ex)
+        finally { card.DynamicVars.ClearPreview(); }
+    }
+
+    private static Dictionary<string, object?> DamageRow(CardModel card, Dictionary<string, object?> stats, Creature target, int index)
+    {
+        var row = new Dictionary<string, object?> { ["target_index"] = index, ["name"] = target.Name };
+        var damage = stats.GetValueOrDefault("calculateddamage") is int and > 0 ? stats["calculateddamage"] : stats.GetValueOrDefault("damage");
+        // The number of hits is a variable of the card, the energy for X-cost attacks (Whirlwind #82),
+        // or, for Dismantle (#78), only known to the code that plays it.
+        var hits = stats.GetValueOrDefault("repeat") is int and > 1 and var repeat ? repeat
+            : card.EnergyCost.CostsX ? card.Owner.PlayerCombatState!.Energy
+            : card is Dismantle && target.HasPower<VulnerablePower>() ? 2 : 1;
+        if (damage is int perHit)
         {
-            Log($"Character-specific data: {ex.Message}");
+            row["damage"] = perHit;
+            if (hits > 1) row["total_damage"] = perHit * hits;
         }
-
-        return result;
+        if (hits > 1) row["repeat"] = hits;
+        return row;
     }
 
     private Dictionary<string, object?> DetectPostCombatState(Player player, CombatRoom combatRoom)
     {
-        Log($"Post-combat: RoomType={combatRoom.RoomType}, IsPreFinished={combatRoom.IsPreFinished}");
-        _syncCtx.Pump();
-
         // Offer the rewards once, through the engine's own reward flow. It pauses at every prompt
         // (card rewards, card removal), so it runs as a room task like event options do.
         if (!_rewardsProcessed)
@@ -564,24 +364,14 @@ public partial class RunSimulator
         if (combatRoom.RoomType == RoomType.Boss && !secondBossAhead)
         {
             if (_runState.CurrentActIndex >= _runState.Acts.Count - 1)
-            {
-                Log($"Final boss defeated (Act {_runState.CurrentActIndex + 1}), reporting victory");
                 return GameOverState(true);
-            }
             Log("Boss defeated, entering next act");
-            try
-            {
-                RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
-                _syncCtx.Pump();
-                WaitForActionExecutor();
-            }
-            catch (Exception ex) { Log($"EnterNextAct: {ex.Message}"); }
+            RunManager.Instance.EnterNextAct().GetAwaiter().GetResult();
+            WaitForActionExecutor();
             return DetectDecisionPoint();
         }
 
-        // Normal → go to map
-        ForceToMap();
-        return MapSelectState();
+        return LeaveRoom();
     }
 
     private async Task CollectCombatRewards(Player player, CombatRoom combatRoom)
@@ -596,283 +386,135 @@ public partial class RunSimulator
         }
     }
 
-    private Dictionary<string, object?> CardRewardState(Player player)
+    private Dictionary<string, object?> CardRewardState() => Decision("card_reward", new()
     {
-        return new Dictionary<string, object?>
+        ["cards"] = _cardSelector.PendingRewardCards!.Select(r => r.Card).Select(IndexedCardInfo).ToList(),
+        ["can_skip"] = _cardSelector.PendingSkip != null,
+        ["alternatives"] = _cardSelector.PendingAlternatives.Select(a => new Dictionary<string, object?>
         {
-            ["type"] = "decision",
-            ["decision"] = "card_reward",
-            ["context"] = RunContext(),
-            ["cards"] = _cardSelector.PendingRewardCards!.Select(r => r.Card).Select(IndexedCardInfo).ToList(),
-            ["can_skip"] = _cardSelector.PendingSkip != null,
-            ["alternatives"] = _cardSelector.PendingAlternatives.Select(a => new Dictionary<string, object?>
-            {
-                ["id"] = a.OptionId,
-                ["name"] = Text(a.Title),
-            }).ToList(),
-            ["gold_earned"] = _runState!.CurrentRoom is CombatRoom ? player.Gold - _goldBeforeCombat : 0,
-            ["player"] = PlayerSummary(player),
-        };
-    }
+            ["id"] = a.OptionId,
+            ["name"] = Text(a.Title),
+        }).ToList(),
+        ["gold_earned"] = _runState!.CurrentRoom is CombatRoom ? _runState.Players[0].Gold - _goldBeforeCombat : 0,
+    });
 
-    private void ForceToMap()
+    /// <summary>Finish the current room. A fight inside an event returns to the event, everything else to the map.</summary>
+    private Dictionary<string, object?> LeaveRoom()
     {
-        try
-        {
-            RunManager.Instance.ProceedFromTerminalRewardsScreenAsync().GetAwaiter().GetResult();
-            _syncCtx.Pump();
-        }
-        catch { }
-
-        if (_runState?.CurrentRoom is not MapRoom)
-        {
-            try { RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult(); _syncCtx.Pump(); }
-            catch (Exception ex) { Log($"ForceToMap: {ex.Message}"); }
-        }
-    }
-
-    private Dictionary<string, object?> EventChoiceState(EventRoom eventRoom)
-    {
-        var localEvent = RunManager.Instance.EventSynchronizer?.GetLocalEvent();
+        var room = _runState!.CurrentRoom;
+        RunManager.Instance.ProceedFromTerminalRewardsScreenAsync().GetAwaiter().GetResult();
         _syncCtx.Pump();
-
-        // If event is finished, proceed to map
-        if (localEvent == null || localEvent.IsFinished)
-        {
-            Log($"Event {localEvent?.GetType().Name ?? "null"} finished, proceeding");
-            try
-            {
-                RunManager.Instance.ProceedFromTerminalRewardsScreenAsync().GetAwaiter().GetResult();
-                _syncCtx.Pump();
-            }
-            catch { }
-            // Force to map if still in event room
-            if (_runState?.CurrentRoom is EventRoom)
-            {
-                try { RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult(); _syncCtx.Pump(); }
-                catch { }
-            }
-            return _runState?.CurrentRoom is MapRoom ? MapSelectState() : DetectDecisionPoint();
-        }
-
-        var currentOptions = localEvent.CurrentOptions;
-        if (currentOptions == null || currentOptions.Count == 0)
-        {
-            Log($"Event {localEvent.GetType().Name} has no options, auto-skipping");
-            try { RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult(); _syncCtx.Pump(); }
-            catch { }
-            return MapSelectState();
-        }
-
-        var options = currentOptions
-            .Select((opt, i) =>
-            {
-                localEvent.DynamicVars.AddTo(opt.Title);
-                localEvent.DynamicVars.AddTo(opt.Description);
-                return new Dictionary<string, object?>
-                {
-                    ["index"] = i,
-                    ["title"] = Text(opt.Title),
-                    ["description"] = Text(opt.Description),
-                    ["text_key"] = opt.TextKey,
-                    ["is_locked"] = opt.IsLocked,
-                };
-            }).ToList();
-
-        if (localEvent.Description != null) localEvent.DynamicVars.AddTo(localEvent.Description);
-
-        return new Dictionary<string, object?>
-        {
-            ["type"] = "decision",
-            ["decision"] = "event_choice",
-            ["context"] = RunContext(),
-            ["event_name"] = Text(localEvent.Title),
-            ["description"] = localEvent.Description == null ? null : Text(localEvent.Description),
-            ["options"] = options,
-            ["player"] = PlayerSummary(_runState!.Players[0]),
-        };
-    }
-
-    private Dictionary<string, object?> RestSiteState(RestSiteRoom restRoom)
-    {
-        var options = restRoom.Options;
-        var player = _runState!.Players[0];
-
-        if (options == null || options.Count == 0)
-        {
-            // Options empty = choice already made (synchronizer cleared them), go to map
-            Log("Rest site: options empty, proceeding to map");
-            ForceToMap();
-            return MapSelectState();
-        }
-
-        var optionList = options.Select((opt, i) => new Dictionary<string, object?>
-        {
-            ["index"] = i,
-            ["option_id"] = opt.OptionId,
-            ["name"] = Text(opt.Title),
-            ["description"] = Text(opt.Description),
-            ["is_enabled"] = opt.IsEnabled,
-        }).ToList();
-
-        return new Dictionary<string, object?>
-        {
-            ["type"] = "decision",
-            ["decision"] = "rest_site",
-            ["context"] = RunContext(),
-            ["options"] = optionList,
-            ["can_leave"] = CanLeave(restRoom),
-            ["player"] = PlayerSummary(player),
-        };
-    }
-
-    private Dictionary<string, object?> ShopState(MerchantRoom merchantRoom, Player player)
-    {
-        var inv = RunManager.Instance.MerchantSynchronizer.GetLocalInventory();
-        if (inv == null) { ForceToMap(); return MapSelectState(); }
-
-        var cards = inv.CharacterCardEntries.Concat(inv.ColorlessCardEntries)
-            .Select((e, i) =>
-            {
-                // Sold entries have no card any more.
-                var card = e.CreationResult?.Card;
-                var info = card == null
-                    ? new()
-                    : CardInfo(card);
-                // The shop entry's card can have uninitialized DynamicVars (#68), so read them from a clone.
-                info["stats"] = card == null ? null : BaseStats(CloneAtLevel(card, card.CurrentUpgradeLevel));
-                info["index"] = i;
-                info["card_cost"] = card?.EnergyCost.GetResolved() ?? 0;
-                info["after_upgrade"] = card == null ? null : GetUpgradedInfo(card);
-                info["cost"] = e.Cost;
-                info["is_stocked"] = e.IsStocked;
-                info["on_sale"] = e.IsOnSale;
-                return info;
-            }).ToList();
-
-        var relics = inv.RelicEntries.Select((e, i) => new Dictionary<string, object?>
-        {
-            ["index"] = i,
-            ["id"] = e.Model?.Id.Entry,
-            ["name"] = e.Model == null ? null : Text(e.Model.Title),
-            ["description"] = e.Model == null ? null : Text(e.Model.DynamicDescription),
-            ["cost"] = e.Cost,
-            ["is_stocked"] = e.IsStocked,
-        }).ToList();
-
-        var potions = inv.PotionEntries.Select((e, i) => new Dictionary<string, object?>
-        {
-            ["index"] = i,
-            ["id"] = e.Model?.Id.Entry,
-            ["name"] = e.Model == null ? null : Text(e.Model.Title),
-            ["description"] = e.Model == null ? null : Text(e.Model.DynamicDescription),
-            ["cost"] = e.Cost,
-            ["is_stocked"] = e.IsStocked,
-        }).ToList();
-
-        var removal = RunManager.Instance.MerchantSynchronizer.GetLocalInventory().CardRemovalEntry;
-
-        return new Dictionary<string, object?>
-        {
-            ["type"] = "decision",
-            ["decision"] = "shop",
-            ["context"] = RunContext(),
-            ["cards"] = cards,
-            ["relics"] = relics,
-            ["potions"] = potions,
-            ["card_removal_cost"] = removal?.Cost,
-            ["player"] = PlayerSummary(player),
-        };
-    }
-
-    private Dictionary<string, object?> TreasureState(TreasureRoom treasureRoom)
-    {
-        // Treasure rooms give relics via TreasureRoomRelicSynchronizer
-        Log("Treasure room — collecting rewards");
-
+        if (_runState.CurrentRoom == room)
+            RunManager.Instance.EnterRoom(new MapRoom()).GetAwaiter().GetResult();
         WaitForActionExecutor();
-        _syncCtx.Pump();
+        return DetectDecisionPoint();
+    }
 
-        // TreasureRoom.EnterInternal opens a relic-picking session (BeginRelicPicking) that the
-        // headless must drive, otherwise (a) no relic is ever awarded and (b) the session stays
-        // open so the NEXT treasure room's BeginRelicPicking throws "relic picking session while
-        // one was already occurring!" (issue #56). Auto-pick the first offered relic: PickRelicLocally
-        // enqueues a PickRelicAction whose execution awards the relic and ends the session
-        // (OnPicked -> EndRelicVoting). An empty offer is closed with CompleteWithNoRelics.
-        try
+    private Dictionary<string, object?> EventChoiceState()
+    {
+        var localEvent = RunManager.Instance.EventSynchronizer.GetLocalEvent();
+        if (localEvent.IsFinished)
+            return LeaveRoom();
+        if (localEvent.CurrentOptions.Count == 0)
+            return Error($"Event {localEvent.Id.Entry} offers no options");
+
+        string EventText(LocString text)
         {
-            var relicSync = RunManager.Instance.TreasureRoomRelicSynchronizer;
-            if (relicSync?.CurrentRelics != null)
+            localEvent.DynamicVars.AddTo(text);
+            return Text(text);
+        }
+
+        return Decision("event_choice", new()
+        {
+            ["event_name"] = Text(localEvent.Title),
+            ["description"] = localEvent.Description == null ? null : EventText(localEvent.Description),
+            ["options"] = localEvent.CurrentOptions.Select((option, i) => new Dictionary<string, object?>
             {
-                // The actual relic grant normally lives in the UI node's RelicsAwarded handler
-                // (RelicCmd.Obtain per result), which is absent in headless. Capture the awarded
-                // results, then grant them ourselves after the pick resolves (granting inside the
-                // event — mid action-execution — risks re-entrancy).
-                List<MegaCrit.Sts2.Core.Entities.TreasureRelicPicking.RelicPickingResult>? awarded = null;
-                Action<List<MegaCrit.Sts2.Core.Entities.TreasureRelicPicking.RelicPickingResult>, bool> capture = (r, _) => awarded = r;
-                relicSync.RelicsAwarded += capture;
-                try
-                {
-                    if (relicSync.CurrentRelics.Count > 0)
-                    {
-                        Log($"Auto-picking treasure relic 0 of {relicSync.CurrentRelics.Count}");
-                        relicSync.PickRelicLocally(0);
-                    }
-                    else
-                    {
-                        relicSync.CompleteWithNoRelics();
-                    }
-                    _syncCtx.Pump();
-                    WaitForActionExecutor();
-                    _syncCtx.Pump();
-                }
-                finally { relicSync.RelicsAwarded -= capture; }
+                ["index"] = i,
+                ["title"] = EventText(option.Title),
+                ["description"] = EventText(option.Description),
+                ["text_key"] = option.TextKey,
+                ["is_locked"] = option.IsLocked,
+            }).ToList(),
+        });
+    }
 
-                if (awarded != null)
-                {
-                    foreach (var res in awarded)
-                    {
-                        if (res.relic != null && res.player != null)
-                            RelicCmd.Obtain(res.relic.ToMutable(), res.player).GetAwaiter().GetResult();
-                    }
-                    _syncCtx.Pump();
-                    WaitForActionExecutor();
-                    _syncCtx.Pump();
-                }
-            }
-        }
-        catch (Exception ex) { Log($"Treasure relic pick: {ex.Message}"); }
-
-        try
+    private Dictionary<string, object?> RestSiteState(RestSiteRoom room)
+    {
+        // The engine clears the options once the visit is used up.
+        if (room.Options.Count == 0)
+            return LeaveRoom();
+        return Decision("rest_site", new()
         {
-            treasureRoom.DoNormalRewards().GetAwaiter().GetResult();
-            _syncCtx.Pump();
-            treasureRoom.DoExtraRewardsIfNeeded().GetAwaiter().GetResult();
-            _syncCtx.Pump();
-        }
-        catch (Exception ex) { Log($"Treasure rewards: {ex.Message}"); }
+            ["options"] = room.Options.Select((option, i) => new Dictionary<string, object?>
+            {
+                ["index"] = i,
+                ["option_id"] = option.OptionId,
+                ["name"] = Text(option.Title),
+                ["description"] = Text(option.Description),
+                ["is_enabled"] = option.IsEnabled,
+            }).ToList(),
+            ["can_leave"] = CanLeave(room),
+        });
+    }
 
-        ForceToMap();
-        return MapSelectState();
+    private Dictionary<string, object?> ShopState()
+    {
+        var inventory = RunManager.Instance.MerchantSynchronizer.GetLocalInventory();
+        return Decision("shop", new()
+        {
+            ["cards"] = inventory.CharacterCardEntries.Concat(inventory.ColorlessCardEntries).Select((entry, i) =>
+            {
+                var card = entry.CreationResult?.Card; // gone once it is sold
+                var info = card == null ? new() : IndexedCardInfo(card, i);
+                if (card != null)
+                {
+                    info["card_cost"] = info["cost"];
+                    // The card for sale can have uninitialized DynamicVars (#68), so read them from a clone.
+                    info["stats"] = BaseStats(CloneAtLevel(card, card.CurrentUpgradeLevel));
+                }
+                info["on_sale"] = entry.IsOnSale;
+                return Offer(info, entry, i);
+            }).ToList(),
+            ["relics"] = inventory.RelicEntries.Select((entry, i) =>
+                Offer(entry.Model is { } relic ? RelicInfo(relic) : new(), entry, i)).ToList(),
+            ["potions"] = inventory.PotionEntries.Select((entry, i) =>
+                Offer(entry.Model is { } potion ? PotionInfo(potion) : new(), entry, i)).ToList(),
+            ["card_removal_cost"] = inventory.CardRemovalEntry?.Cost,
+        });
+    }
+
+    private static Dictionary<string, object?> Offer(Dictionary<string, object?> info, MerchantEntry entry, int index)
+    {
+        info["index"] = index;
+        info["cost"] = entry.Cost;
+        info["is_stocked"] = entry.IsStocked;
+        return info;
+    }
+
+    /// <summary>Open the chest. There is nothing to choose, so the relic and the gold are taken at once.</summary>
+    private Dictionary<string, object?> TreasureState(TreasureRoom room, Player player)
+    {
+        var picking = RunManager.Instance.TreasureRoomRelicSynchronizer;
+        if (picking.CurrentRelics?.FirstOrDefault() is { } relic)
+        {
+            // Picking ends the session, which has to happen before the next chest (#56). Handing over the
+            // relic is the job of a UI node in the game.
+            picking.PickRelicLocally(0);
+            WaitForActionExecutor();
+            RelicCmd.Obtain(relic.ToMutable(), player).GetAwaiter().GetResult();
+            WaitForActionExecutor();
+        }
+        room.DoNormalRewards().GetAwaiter().GetResult();
+        room.DoExtraRewardsIfNeeded().GetAwaiter().GetResult();
+        return LeaveRoom();
     }
 
     private Dictionary<string, object?> GameOverState(bool isVictory)
     {
-        var player = _runState!.Players[0];
-        var summary = PlayerSummary(player);
-        // BUG-005: When player died, the engine resets HP to max. Use last known HP instead.
-        if (!isVictory)
-            summary["hp"] = _lastKnownHp > 0 ? 0 : (player.Creature?.CurrentHp ?? 0);
-        return new Dictionary<string, object?>
-        {
-            ["type"] = "decision",
-            ["decision"] = "game_over",
-            ["context"] = RunContext(),
-            ["victory"] = isVictory,
-            ["player"] = summary,
-            ["act"] = _runState.CurrentActIndex + 1,
-            ["floor"] = _runState.ActFloor,
-        };
+        var player = PlayerSummary(_runState!.Players[0]);
+        if (!isVictory) player["hp"] = 0; // the engine resets it after a defeat
+        return Decision("game_over", new() { ["victory"] = isVictory, ["player"] = player });
     }
 
     /// <summary>Compute what a card would look like after upgrading (stats + cost + description).</summary>
@@ -903,27 +545,23 @@ public partial class RunSimulator
         return clone;
     }
 
-    private Dictionary<string, object?> PlayerSummary(Player player)
+    private static Dictionary<string, object?> PlayerSummary(Player player)
     {
         return new Dictionary<string, object?>
         {
             ["name"] = Text(player.Character.Title),
-            ["hp"] = player.Creature?.CurrentHp ?? 0,
-            ["max_hp"] = player.Creature?.MaxHp ?? 0,
-            ["block"] = player.Creature?.Block ?? 0,
+            ["hp"] = player.Creature.CurrentHp,
+            ["max_hp"] = player.Creature.MaxHp,
+            ["block"] = player.Creature.Block,
             ["gold"] = player.Gold,
-            ["relics"] = player.Relics.Select(r => new Dictionary<string, object?>
-            {
-                ["id"] = r.Id.Entry,
-                ["name"] = Text(r.Title),
-                ["description"] = Text(r.DynamicDescription),
-            }).ToList(),
+            ["relics"] = player.Relics.Select(RelicInfo).ToList(),
             ["potions"] = player.Potions.Select((p, i) =>
             {
                 var info = PotionInfo(p);
                 info["index"] = i;
                 return info;
             }).ToList(),
+            ["potion_slots"] = player.MaxPotionCount,
             ["deck_size"] = player.Deck.Cards.Count,
             ["deck"] = player.Deck.Cards.Select(c =>
             {
@@ -934,22 +572,26 @@ public partial class RunSimulator
         };
     }
 
+    private static Dictionary<string, object?> RelicInfo(RelicModel relic) => new()
+    {
+        ["id"] = relic.Id.Entry,
+        ["name"] = Text(relic.Title),
+        ["description"] = Text(relic.DynamicDescription),
+        ["counter"] = relic.ShowCounter ? relic.DisplayAmount : null,
+    };
+
     /// <summary>Common context added to every decision point.</summary>
     private Dictionary<string, object?> RunContext()
     {
-        if (_runState == null) return new();
-        var ctx = new Dictionary<string, object?>
+        var boss = _runState!.Act.BossEncounter;
+        return new()
         {
             ["act"] = _runState.CurrentActIndex + 1,
             ["act_name"] = Text(_runState.Act.Title),
             ["floor"] = _runState.ActFloor,
             ["room_type"] = _runState.CurrentRoom?.RoomType.ToString(),
+            ["boss"] = new Dictionary<string, object?> { ["id"] = boss.Id.Entry, ["name"] = Text(boss.Title) },
         };
-
-        if (_runState.Act?.BossEncounter is { } boss)
-            ctx["boss"] = new Dictionary<string, object?> { ["id"] = boss.Id.Entry, ["name"] = Text(boss.Title) };
-
-        return ctx;
     }
 
     /// <summary>
@@ -971,85 +613,37 @@ public partial class RunSimulator
 
     public Dictionary<string, object?> GetFullMap()
     {
-        if (_runState?.Map == null)
-            return Error("No map available");
+        if (_runState == null)
+            return Error("No run in progress");
 
         var map = _runState.Map;
-        var rows = new List<List<Dictionary<string, object?>>>();
-        var currentCoord = _runState.CurrentMapCoord;
-        var visited = _runState.VisitedMapCoords;
-
-        for (int row = 0; row < map.GetRowCount(); row++)
-        {
-            var rowNodes = new List<Dictionary<string, object?>>();
-            foreach (var point in map.GetPointsInRow(row))
-            {
-                if (point == null) continue;
-                var children = point.Children?.Select(ch => new Dictionary<string, object?>
-                {
-                    ["col"] = (int)ch.coord.col,
-                    ["row"] = (int)ch.coord.row,
-                }).ToList();
-
-                var isVisited = visited?.Any(v => v.col == point.coord.col && v.row == point.coord.row) ?? false;
-                var isCurrent = currentCoord.HasValue &&
-                    currentCoord.Value.col == point.coord.col && currentCoord.Value.row == point.coord.row;
-
-                rowNodes.Add(new Dictionary<string, object?>
-                {
-                    ["col"] = (int)point.coord.col,
-                    ["row"] = (int)point.coord.row,
-                    ["type"] = point.PointType.ToString(),
-                    ["children"] = children,
-                    ["visited"] = isVisited,
-                    ["current"] = isCurrent,
-                });
-            }
-            if (rowNodes.Count > 0)
-                rows.Add(rowNodes);
-        }
-
-        // Boss node
-        var bossNode = new Dictionary<string, object?>
-        {
-            ["col"] = (int)map.BossMapPoint.coord.col,
-            ["row"] = (int)map.BossMapPoint.coord.row,
-            ["type"] = map.BossMapPoint.PointType.ToString(),
-        };
-
-        if (_runState.Act?.BossEncounter is { } boss)
-        {
-            bossNode["id"] = boss.Id.Entry;
-            bossNode["name"] = Text(boss.Title);
-        }
+        var current = _runState.CurrentMapPoint;
 
         // Ascension 10 puts a second boss behind the first one in the final act.
-        Dictionary<string, object?>? secondBossNode = null;
-        if (map.SecondBossMapPoint is { } secondBoss)
+        Dictionary<string, object?>? BossNode(MapPoint? point, EncounterModel? encounter)
         {
-            var encounter = _runState.Act?.SecondBossEncounter;
-            secondBossNode = new Dictionary<string, object?>
-            {
-                ["col"] = (int)secondBoss.coord.col,
-                ["row"] = (int)secondBoss.coord.row,
-                ["type"] = secondBoss.PointType.ToString(),
-                ["id"] = encounter?.Id.Entry,
-                ["name"] = encounter == null ? null : Text(encounter.Title),
-            };
+            if (point == null || encounter == null) return null;
+            var node = MapNode(point);
+            node["id"] = encounter.Id.Entry;
+            node["name"] = Text(encounter.Title);
+            return node;
         }
 
-        return new Dictionary<string, object?>
+        return new()
         {
             ["type"] = "map",
             ["context"] = RunContext(),
-            ["rows"] = rows,
-            ["boss"] = bossNode,
-            ["second_boss"] = secondBossNode,
-            ["current_coord"] = currentCoord.HasValue ? new Dictionary<string, object?>
+            ["rows"] = Enumerable.Range(0, map.GetRowCount()).Select(row => map.GetPointsInRow(row).Select(point =>
             {
-                ["col"] = (int)currentCoord.Value.col,
-                ["row"] = (int)currentCoord.Value.row,
-            } : null,
+                var node = MapNode(point);
+                node["children"] = point.Children.Select(c => new { c.coord.col, c.coord.row }).ToList();
+                node["visited"] = _runState.VisitedMapCoords.Contains(point.coord);
+                node["current"] = point == current;
+                return node;
+            }).ToList()).Where(row => row.Count > 0).ToList(),
+            ["boss"] = BossNode(map.BossMapPoint, _runState.Act.BossEncounter),
+            ["second_boss"] = BossNode(map.SecondBossMapPoint, _runState.Act.SecondBossEncounter),
+            ["current_coord"] = current == null ? null : new { current.coord.col, current.coord.row },
         };
     }
 }

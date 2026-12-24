@@ -19,15 +19,15 @@ Requirements:
 ```bash
 git clone https://github.com/wuhao21/sts2-cli.git
 cd sts2-cli
-./setup.sh      # copies DLLs from Steam → IL patches → builds
+./setup.sh      # copies the DLLs and texts from Steam → builds
 python3 -m pip install "textual>=8,<9"
 ```
 
 Or just run `python3 python/play.py` — it auto-detects and sets up on first run.
 
 Tested with **v0.115.0 (commit 5b7e59a8)**. After updating the
-installed game in Steam, rerun `./setup.sh` to refresh the engine DLLs, patches,
-and official English/Chinese localization, then rebuild. Other game versions
+installed game in Steam, rerun `./setup.sh` to refresh the engine DLLs and the
+official English/Chinese localization, and to rebuild. Other game versions
 may require adapter changes.
 
 For a compatibility check, run `python3 python/play_full_run.py 5 Ironclad`
@@ -103,7 +103,7 @@ on the language, to recognize cards, relics, potions, powers, and enemies.
 
 Invalid input returns `type: "error"` and changes nothing; `get_state` returns the current decision again.
 Other commands: `get_map`, `get_piles` (contents of the combat piles), `write_continue_save` and `load_save` (`path`).
-For tests: `set_player`, `enter_room`, `set_draw_order`.
+For tests: `set_player`, `enter_room`.
 
 If a combat turn stalls beyond the adapter's bounded wait, the response has
 `type: "error"` and `error_code: "combat_turn_timeout"`, with the current player HP,
@@ -122,17 +122,6 @@ python3 python/play.py --no-log    # disable logging
 
 **When filing a bug report, please attach the relevant log file from `logs/`** — it contains the full step-by-step game state needed to reproduce the issue.
 
-## Supported Characters
-
-| Character | Status |
-|---|---|
-| Ironclad | Fully playable |
-| Silent | Fully playable |
-| Defect | Fully playable |
-| Necrobinder | Fully playable |
-| Regent | Fully playable |
-| Fool | Fully playable |
-
 ## Architecture
 
 ```
@@ -142,9 +131,9 @@ Your code (Python / JS / LLM)
 src/Sts2Headless (C#)
     │  RunSimulator*.cs
     ▼
-sts2.dll (game engine, IL patched)
+sts2.dll (game engine, unmodified)
   + src/GodotStubs (replaces GodotSharp.dll)
-  + Harmony patches (localization)
+  + Harmony patches (replace the missing UI)
 ```
 
 </details>
@@ -168,14 +157,14 @@ sts2.dll (game engine, IL patched)
 ```bash
 git clone https://github.com/wuhao21/sts2-cli.git
 cd sts2-cli
-./setup.sh      # 从 Steam 复制 DLL → IL patch → 编译
+./setup.sh      # 从 Steam 复制 DLL 和文本 → 编译
 python3 -m pip install "textual>=8,<9"
 ```
 
 或者直接运行 `python3 python/play.py`，首次会自动完成 setup。
 
 已验证 **v0.115.0（commit 5b7e59a8）**。通过 Steam 更新游戏后，
-请重新运行 `./setup.sh`，同步游戏 DLL、补丁和官方中英文文本并重新编译。
+请重新运行 `./setup.sh`，同步游戏 DLL 和官方中英文文本并重新编译。
 其他游戏版本可能需要修改适配代码。
 
 可运行 `python3 python/play_full_run.py 5 Ironclad` 检查兼容性，并依次替换为
@@ -206,17 +195,6 @@ python3 python/play.py --auto                 # 观看简单 agent 自动游玩
 | `Esc` / `q` | 返回 / 退出（可选择存档） |
 
 在房间内存档时，进度会回到进入该房间之前。
-
-## 角色支持
-
-| 角色 | 状态 |
-|---|---|
-| 铁甲战士 (Ironclad) | 完全可玩 |
-| 静默猎手 (Silent) | 完全可玩 |
-| 故障机器人 (Defect) | 完全可玩 |
-| 亡灵契约师 (Necrobinder) | 完全可玩 |
-| 储君 (Regent) | 完全可玩 |
-| 愚者 (Fool) | 完全可玩 |
 
 ## JSON 协议
 
@@ -259,7 +237,7 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 
 非法输入返回 `type: "error"`，不会改变任何状态；`get_state` 可重新获取当前决策。
 其他命令：`get_map`、`get_piles`（战斗牌堆内容）、`write_continue_save` 和 `load_save`（`path`）。
-测试用命令：`set_player`、`enter_room`、`set_draw_order`。
+测试用命令：`set_player`、`enter_room`。
 
 战斗回合结算超时时，接口返回 `type: "error"`、
 `error_code: "combat_turn_timeout"`，并保留当前血量、回合数和阶段。
@@ -285,9 +263,9 @@ python3 python/play.py --no-log    # 关闭日志
 src/Sts2Headless (C#)
     │  RunSimulator*.cs
     ▼
-sts2.dll (游戏引擎, IL patched)
+sts2.dll (游戏引擎, 未修改)
   + src/GodotStubs (替代 GodotSharp.dll)
-  + Harmony patches (本地化)
+  + Harmony patches (代替缺失的界面)
 ```
 
 </details>

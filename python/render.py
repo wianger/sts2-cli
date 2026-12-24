@@ -85,7 +85,8 @@ def card(info: dict, price: Text | None = None, note: Text | None = None) -> Tex
 
 def item(info: dict, price: Text | None = None) -> Text:
     """A relic or potion."""
-    title = rich((info["name"], "bold"))
+    counter = info.get("counter")
+    title = rich((info["name"], "bold"), (f" ({counter})", "yellow") if counter is not None else None)
     if price:
         title.append("  ").append_text(price)
     return lines([title, Text(f"  {icons(info['description'])}", "dim")])
@@ -121,7 +122,7 @@ def status(state: dict) -> Text:
 def side(state: dict) -> Text:
     """Relics and potions."""
     player = state["player"]
-    parts = [rich((t("Potions", "药水"), "bold underline"))]
+    parts = [rich((t("Potions", "药水"), "bold underline"), f" {len(player['potions'])}/{player['potion_slots']}")]
     parts += [item(p) for p in player["potions"]] or [Text(t("None", "无"), "dim")]
     parts += [Text(), rich((t("Relics", "遗物"), "bold underline"))]
     parts += [item(r) for r in player["relics"]]
@@ -157,6 +158,8 @@ def combat(state: dict) -> Text:
     if osty := state.get("osty"):
         parts.append(rich(f"  🦴 {osty['name']}  ", bar(osty["hp"], osty["max_hp"]),
                           f" {osty['hp']}/{osty['max_hp']}", block(osty.get("block") or 0)))
+    if arrows := state.get("arrows"):
+        parts.append(Text(f"  🏹 {term('static_hover_tips', 'ARROW.title')} {arrows['available']}/{arrows['total']}"))
     if orbs := state.get("orbs"):
         shown = "  ".join(f"{ORB_ICON.get(o['type'], '○')}{o['name']} {o['passive']}/{o['evoke']}" for o in orbs)
         parts.append(Text(f"  {shown}  ({len(orbs)}/{state.get('orb_slots', len(orbs))})"))

@@ -1,54 +1,31 @@
+using System.Collections.Concurrent;
+
 namespace Sts2Headless;
 
 /// <summary>
-/// Synchronization context that executes continuations inline immediately.
-/// Task.Yield() posts to SynchronizationContext.Current — by executing inline,
-/// the yield becomes a no-op and the entire async chain runs synchronously.
-/// Uses a recursion guard to queue nested posts and drain them after.
+/// Runs continuations at once on the thread that posts them, so that async engine code stays synchronous.
+/// Posts made while one is running are queued and follow it. Effects that wait for the player continue on
+/// pool threads, so posts can come from several threads.
 /// </summary>
 internal class InlineSynchronizationContext : SynchronizationContext
 {
-    private readonly Queue<(SendOrPostCallback, object?)> _queue = new();
-    private bool _executing;
+    private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _queue = new();
+    private volatile bool _executing;
 
     public override void Post(SendOrPostCallback d, object? state)
     {
-        if (_executing)
-        {
-            _queue.Enqueue((d, state));
-            return;
-        }
-        // Execute inline immediately, then drain any nested posts
-        _executing = true;
-        try
-        {
-            d(state);
-            // Drain any callbacks that were queued during execution
-            while (_queue.Count > 0)
-            {
-                var (cb, st) = _queue.Dequeue();
-                cb(st);
-            }
-        }
-        finally
-        {
-            _executing = false;
-        }
+        _queue.Enqueue((d, state));
+        if (!_executing) Pump();
     }
 
-    public override void Send(SendOrPostCallback d, object? state)
-    {
-        d(state);
-    }
+    public override void Send(SendOrPostCallback d, object? state) => d(state);
 
     public void Pump()
     {
-        // Drain any remaining queued callbacks
-        while (_queue.Count > 0)
+        while (_queue.TryDequeue(out var item))
         {
-            var (cb, st) = _queue.Dequeue();
             _executing = true;
-            try { cb(st); }
+            try { item.Callback(item.State); }
             finally { _executing = false; }
         }
     }

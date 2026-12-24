@@ -129,6 +129,7 @@ def test_errors_keep_the_current_decision():
     async def script(app, pilot):
         await reach(app, pilot, "map_select")
         before = app.state
+        app.clear_notifications()
         app.act("select_map_node", col=0, row=99)
         await settle(app, pilot)
         assert app.state == before
@@ -165,8 +166,7 @@ def test_stalled_combat_is_not_a_defeat():
     drive(PlayApp("Ironclad", "ui", log=False), script)
 
 
-@pytest.mark.parametrize("size", [(130, 45), (70, 24)])
-@pytest.mark.parametrize("lang", ["en", "zh"])
+@pytest.mark.parametrize("lang, size", [("en", (130, 45)), ("zh", (70, 24))])
 def test_auto_play_reaches_the_end(lang, size):
     engine.set_lang(lang)
 

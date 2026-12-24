@@ -21,9 +21,7 @@ class TestRunLifecycle:
         assert state["decision"] == "card_reward"
 
     def test_restart_while_event_card_reward_is_pending(self, game):
-        state = game.start(seed="neow-24")
-        option = next(o for o in state["options"] if o["text_key"].endswith(".KALEIDOSCOPE"))
-        assert game.act("choose_option", option_index=option["index"])["decision"] == "card_reward"
+        assert game.choose_blessing("KALEIDOSCOPE")["decision"] == "card_reward"
         state = begin(game)
         assert state["decision"] == "map_select"
         assert state["player"]["deck_size"] >= 10

@@ -21,11 +21,13 @@ def smith(game):
 class TestCardSelection:
     @pytest.mark.parametrize("indices", ["0,1,2", "0,0", "99", "-1", "x", ""])
     def test_invalid_selection(self, game, indices):
-        assert smith(game)["max_select"] == 1
+        state = smith(game)
+        assert state["max_select"] == 1
+        upgraded = sum(c["upgraded"] for c in state["player"]["deck"])
         rejected(game, "select_cards", indices=indices)
         state = game.act("select_cards", indices="0")
         assert state["decision"] == "map_select"
-        assert sum(c["upgraded"] for c in state["player"]["deck"]) == 1
+        assert sum(c["upgraded"] for c in state["player"]["deck"]) == upgraded + 1
 
     @pytest.mark.parametrize("indices", ["0", "0,0"])
     def test_too_few_cards(self, game, indices):
@@ -54,9 +56,7 @@ class TestCardSelection:
         assert (state["player"]["gold"], state["player"]["deck_size"]) == (500, 10)
 
     def test_bundle_out_of_range(self, game):
-        state = game.start(seed="neow-18")
-        option = next(o for o in state["options"] if o["text_key"].endswith(".SCROLL_BOXES"))
-        assert game.act("choose_option", option_index=option["index"])["decision"] == "bundle_select"
+        assert game.choose_blessing("SCROLL_BOXES")["decision"] == "bundle_select"
         rejected(game, "select_bundle", bundle_index=9)
 
 

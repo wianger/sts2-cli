@@ -29,7 +29,7 @@ def play_run(seed: str, character: str = "Ironclad", log: bool = True) -> dict:
     engine = None
     steps = repeats = 0
     try:
-        engine = Engine(GameLogger(character, seed, enabled=log), timeout=30)
+        engine = Engine(GameLogger(character, seed) if log else None, timeout=30)
         state = engine.send("start_run", character=character, seed=seed)
         while True:
             if state["type"] == "error":

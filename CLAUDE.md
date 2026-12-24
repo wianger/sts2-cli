@@ -40,7 +40,7 @@ ruff check python tests scripts
   - `RunSimulator.cs` — run lifecycle, action dispatch, waiting on the engine
   - `.Actions.cs` — player actions (`Do…`); `.State.cs` — decision point detection and serialization
   - `.Engine.cs` — engine start-up and Harmony patches; `.CardSelector.cs` — card prompts; `.Text.cs` — exported text
-  - `.Saves.cs` — save/load; `.Debug.cs` — `set_player`, `enter_room`, `set_draw_order`
+  - `.Saves.cs` — save/load; `.Debug.cs` — `set_player`, `enter_room`
 - `src/Sts2Headless/Program.cs` — JSON command router
 - `src/GodotStubs/` — replacement GodotSharp.dll (no-op Godot types)
 - `python/engine.py` — starts the engine and speaks the protocol; setup check, `t()`, `term()` (official terms)
@@ -57,8 +57,11 @@ Targets .NET 10 with `Lib.Harmony` from NuGet. The Harmony shipped with the game
 ## Conventions
 
 - **Event completion**: trust `localEvent.IsFinished`. Never gate on "option count unchanged after a choice" — events legitimately loop on the same page (Slippery Bridge Hold On) and post-selection continuations (heal/enchant/add-card) often run on the same options page; force-finishing kills them silently.
-- **Async selection continuations**: any path whose effect can open a card_select / card_reward / bundle (event option, shop relic pickup, etc.) must run on `Task.Run(...)` and yield as soon as `_cardSelector.HasPending` / `HasPendingReward` / `_pendingBundles != null` appears. The Task completes naturally once the external `select_cards` feeds the selector's TCS. Reference shape: `DoChooseOption`, `Purchase`.
-- **DynamicVar preview during serialization**: `UpdateDynamicVarPreview` mutates the live card. Bracket reads with `ClearPreview` **before and after** — leaving the card in preview state corrupts subsequent play actions (Momentum Strike `PlayCardAction` failure).
+- **Same run as the game**: `StartRun` and `LoadSave` follow the steps of the game's lobby and `NGame`, not the `…ForTest`
+  helpers. `TestMode` is on because of the missing UI, but it also changes a few rules; `ApplyUiPatches` undoes those. Check
+  new `TestMode.IsOn`/`IsOff` branches after a game update.
+- **Async selection continuations**: any path whose effect can open a card_select / card_reward / bundle (event option, shop relic pickup, etc.) must run on `Task.Run(...)` and yield as soon as `_cardSelector.HasPending` / `HasPendingReward` / `_pendingBundles != null` appears. Set the field that opens a prompt last: the main thread may answer at once. The Task completes naturally once the external `select_cards` feeds the selector's TCS. Reference shape: `DoChooseOption`, `Purchase`.
+- **DynamicVar preview during serialization**: `UpdateDynamicVarPreview` mutates the live card. Read through `WithPreview`, which clears it **before and after** — leaving the card in preview state corrupts subsequent play actions (Momentum Strike `PlayCardAction` failure).
 
 ## Protocol notes
 

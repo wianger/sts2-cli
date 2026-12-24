@@ -51,6 +51,12 @@ class Program
             return File.Exists(path) ? ctx.LoadFromAssemblyPath(path) : null;
         };
 
+        Run();
+    }
+
+    /// <summary>Apart from Main, because compiling this method already loads sts2.dll.</summary>
+    static void Run()
+    {
         var sim = new RunSimulator();
         WriteLine(new Dictionary<string, object?> { ["type"] = "ready", ["version"] = "0.2.0" });
 
@@ -60,158 +66,56 @@ class Program
             line = line.Trim();
             if (string.IsNullOrEmpty(line)) continue;
 
-            Dictionary<string, object?>? result;
+            Dictionary<string, object?> result;
             try
             {
                 var cmd = JsonSerializer.Deserialize<JsonElement>(line);
                 result = HandleCommand(sim, cmd);
             }
-            catch (JsonException ex)
-            {
-                result = new Dictionary<string, object?> { ["type"] = "error", ["message"] = $"Invalid JSON: {ex.Message}" };
-            }
             catch (Exception ex)
             {
-                result = new Dictionary<string, object?> { ["type"] = "error", ["message"] = $"{ex.GetType().Name}: {ex.Message}", ["stack_trace"] = ex.ToString() };
+                result = RunSimulator.ErrorWithTrace("Invalid command", ex);
             }
 
-            if (result != null)
-            {
-                WriteLine(result);
-                if (result.TryGetValue("type", out var resultTypeObj) &&
-                    string.Equals(resultTypeObj as string, "quit_result", StringComparison.Ordinal))
-                {
-                    break;
-                }
-            }
+            WriteLine(result);
+            if ((string)result["type"]! == "quit_result") break;
         }
     }
 
-    static Dictionary<string, object?>? HandleCommand(RunSimulator sim, JsonElement cmd)
+    static Dictionary<string, object?> HandleCommand(RunSimulator sim, JsonElement cmd)
     {
-        var cmdType = cmd.GetProperty("cmd").GetString() ?? "";
-        switch (cmdType)
+        string? Field(string name) => cmd.TryGetProperty(name, out var value) ? value.GetString() : null;
+
+        switch (Field("cmd"))
         {
             case "start_run":
-                return sim.StartRun(
-                    cmd.TryGetProperty("character", out var ch) ? ch.GetString() ?? "Ironclad" : "Ironclad",
-                    cmd.TryGetProperty("ascension", out var asc) ? asc.GetInt32() : 0,
-                    cmd.TryGetProperty("seed", out var s) ? s.GetString() : null,
-                    cmd.TryGetProperty("lang", out var lang) ? lang.GetString() ?? "en" : "en"
-                );
-
+                return sim.StartRun(Field("character") ?? "Ironclad",
+                    cmd.TryGetProperty("ascension", out var ascension) ? ascension.GetInt32() : 0,
+                    Field("seed"), Field("lang") ?? "en");
             case "action":
-            {
-                var action = cmd.GetProperty("action").GetString() ?? "";
-                Dictionary<string, object?>? actionArgs = null;
-                if (cmd.TryGetProperty("args", out var argsElem))
-                {
-                    actionArgs = new Dictionary<string, object?>();
-                    foreach (var prop in argsElem.EnumerateObject())
-                    {
-                        actionArgs[prop.Name] = prop.Value.ValueKind switch
-                        {
-                            JsonValueKind.Number => prop.Value.GetInt32(),
-                            JsonValueKind.String => prop.Value.GetString(),
-                            JsonValueKind.True => true,
-                            JsonValueKind.False => false,
-                            _ => prop.Value.ToString(),
-                        };
-                    }
-                }
-                return sim.ExecuteAction(action, actionArgs);
-            }
-
+                var args = cmd.TryGetProperty("args", out var given)
+                    ? given.EnumerateObject().ToDictionary(arg => arg.Name, arg => (object?)arg.Value)
+                    : new();
+                return sim.ExecuteAction(Field("action") ?? "", args);
             case "load_save":
-            {
-                var savePath = cmd.TryGetProperty("path", out var sp) ? sp.GetString() : null;
-                var saveJson = cmd.TryGetProperty("json", out var sj) ? sj.GetString() : null;
-                if (saveJson == null && savePath != null)
-                {
-                    if (!File.Exists(savePath))
-                        return new Dictionary<string, object?> { ["type"] = "error", ["message"] = $"Save file not found: {savePath}" };
-                    saveJson = File.ReadAllText(savePath);
-                }
-                if (saveJson == null)
-                    return new Dictionary<string, object?> { ["type"] = "error", ["message"] = "Provide 'path' or 'json' for load_save" };
-                var loadLang = cmd.TryGetProperty("lang", out var le) ? (le.GetString() ?? "en") : "en";
-                return sim.LoadSave(saveJson, loadLang);
-            }
+                return sim.LoadSave(Field("path") ?? "", Field("lang") ?? "en");
+            case "write_continue_save":
+                return sim.SaveCheckpoint(Field("path") ?? "");
             case "get_state":
                 return sim.GetState();
-
             case "get_piles":
                 return sim.GetPiles();
-
             case "get_map":
                 return sim.GetFullMap();
-
             case "set_player":
-            {
-                var args = new Dictionary<string, JsonElement>();
-                foreach (var prop in cmd.EnumerateObject())
-                    if (prop.Name != "cmd") args[prop.Name] = prop.Value;
-                return sim.SetPlayer(args);
-            }
-
+                return sim.SetPlayer(cmd);
             case "enter_room":
-            {
-                var roomType = cmd.TryGetProperty("type", out var rt) ? rt.GetString() ?? "" : "";
-                var encounter = cmd.TryGetProperty("encounter", out var enc) ? enc.GetString() : null;
-                var eventId = cmd.TryGetProperty("event", out var ev) ? ev.GetString() : null;
-                return sim.EnterRoom(roomType, encounter, eventId);
-            }
-
-            case "set_draw_order":
-            {
-                var cards = new List<string>();
-                if (cmd.TryGetProperty("cards", out var cardsArr))
-                    foreach (var c in cardsArr.EnumerateArray())
-                        cards.Add(c.GetString() ?? "");
-                return sim.SetDrawOrder(cards);
-            }
-
-            case "write_continue_save":
-            {
-                var outputPath = cmd.TryGetProperty("path", out var op) ? op.GetString() : null;
-                return sim.SaveCheckpoint(outputPath);
-            }
-
+                return sim.EnterRoom(Field("type") ?? "", Field("encounter"), Field("event"));
             case "quit":
-            {
-                var outputPath = cmd.TryGetProperty("path", out var op) ? op.GetString() : null;
-                if (!string.IsNullOrEmpty(outputPath))
-                {
-                    var saveResult = sim.SaveCheckpoint(outputPath);
-                    bool saveOk = saveResult.TryGetValue("success", out var sObj) && sObj is bool b && b;
-                    if (!saveOk)
-                    {
-                        // Save failed — do NOT clean up so the caller can retry with a different path.
-                        return new Dictionary<string, object?>
-                        {
-                            ["type"] = "save_error",
-                            ["save"] = saveResult,
-                        };
-                    }
-                    sim.CleanUp();
-                    return new Dictionary<string, object?>
-                    {
-                        ["type"] = "quit_result",
-                        ["success"] = true,
-                        ["save"] = saveResult,
-                    };
-                }
                 sim.CleanUp();
-                return new Dictionary<string, object?>
-                {
-                    ["type"] = "quit_result",
-                    ["success"] = true,
-                    ["save"] = null,
-                };
-            }
-
-            default:
-                return new Dictionary<string, object?> { ["type"] = "error", ["message"] = $"Unknown command: {cmdType}" };
+                return new() { ["type"] = "quit_result", ["success"] = true };
+            case var unknown:
+                return RunSimulator.Error($"Unknown command: {unknown}");
         }
     }
 
