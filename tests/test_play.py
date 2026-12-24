@@ -10,6 +10,9 @@ pytest.importorskip("textual")
 import engine
 import play
 from play import InfoScreen, PlayApp
+from rich.cells import cell_len
+from rich.console import Console
+from rich.text import Text
 from textual.content import Content
 
 
@@ -162,7 +165,7 @@ def test_save_quit_and_continue():
 def test_stalled_combat_is_not_a_defeat():
     async def script(app, pilot):
         app.receive({"type": "error", "error_code": "combat_turn_timeout", "message": "stalled"}, None)
-        assert "without recording a defeat" in str(app.query_one("#scene").render())
+        assert "without recording a defeat" in app.query_one("#scene").content.text.plain
         assert [c.key for c in app.choices] == ["n", "x"]
 
     drive(PlayApp("Ironclad", "ui", log=False), script)
@@ -259,6 +262,39 @@ def test_map_marks_and_relic_status_are_shown():
     assert "Fur Coat" in play.choices_for(state)[0].label
     relic = {"name": "Lizard Tail", "description": "", "status": "UsedUp"}
     assert "Used up" in play.render.item(relic).plain
+
+
+def test_map_fades_what_cannot_be_reached():
+    def node(col, row, kind, *children, visited=False):
+        return {"col": col, "row": row, "type": kind, "visited": visited,
+                "children": [{"col": c, "row": row + 1} for c in children]}
+
+    rows = [[node(0, 1, "Monster", 0, 1, visited=True), node(2, 1, "Monster", 2)],
+            [node(0, 2, "Elite", 1), node(1, 2, "Shop", 1), node(2, 2, "Elite", 1)]]
+    data = {"rows": rows, "boss": {"col": 1, "row": 3, "type": "Boss"}, "current_coord": {"col": 0, "row": 1}}
+    shown = play.render.game_map(data, {(1, 2): 0})
+    styles = {shown.plain[span.start:span.end]: str(span.style) for span in shown.spans}
+    assert styles["0:$"] == "bold reverse yellow" and styles["[M]"] == "bold" and styles["B"] == "bold red"
+    row = shown.split("\n")[2]
+    assert [str(s.style) for s in row.spans if row.plain[s.start:s.end] == "E"] == ["dim", "dim"]
+
+
+def test_health_changes_color():
+    def color(hp, block=0):
+        return str(play.render.health({"hp": hp, "max_hp": 100, "block": block}).spans[0].style)
+
+    assert [color(80), color(40), color(20), color(20, 5)] == ["green", "yellow", "red", "dodger_blue1"]
+
+
+def test_cards_line_up_and_wrapped_lines_stay_indented():
+    cards = [{"name": name, "cost": 1, "type": "Attack", "rarity": "Basic", "description": "", **more}
+             for name, more in (("打击", {}), ("Falling Star", {"star_cost": 2}))]
+    titles = [play.render.card(card, cards).plain.splitlines()[0] for card in cards]
+    assert len({cell_len(title[:title.index("Attack")]) for title in titles}) == 1
+    console = Console(width=12)
+    with console.capture() as capture:
+        console.print(play.Hanging(Text("[0] Slime\n  Gain 4 Strength.\n")))
+    assert [line.rstrip() for line in capture.get().splitlines()] == ["[0] Slime", "  Gain 4", "  Strength.", ""]
 
 
 def test_chinese_text_fills_the_line():

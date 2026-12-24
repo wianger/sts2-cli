@@ -4,6 +4,8 @@ import re
 
 import rich._wrap
 from engine import t, term
+from rich.cells import cell_len
+from rich.measure import Measurement
 from rich.text import Text
 
 # Rich, and Textual through it, breaks lines only at spaces. Chinese has none, so a whole sentence would move to the
@@ -12,14 +14,16 @@ _WIDE = r"\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef"
 rich._wrap.re_word = re.compile(
     rf"\s*(?:[（“‘《「『【]*(?:[{_WIDE}]|[^\s{_WIDE}]+)[，。！？；：、）”’》」』】…]*|\S)\s*")
 
-TYPE_COLOR = {"Attack": "red", "Skill": "dodger_blue1", "Power": "magenta"}
-RARITY_COLOR = {"Rare": "yellow", "Uncommon": "cyan", "Ancient": "magenta"}
+TYPE_COLOR = {"Attack": "red", "Skill": "dodger_blue1", "Power": "medium_purple1"}
+RARITY_COLOR = {"Rare": "yellow", "Uncommon": "cyan", "Ancient": "medium_purple1"}
 INTENT_ICON = {"Attack": "⚔", "DeathBlow": "💀", "Defend": "🛡", "Buff": "⬆", "Heal": "✚", "Debuff": "⬇",
                "DebuffStrong": "⬇", "CardDebuff": "⬇", "StatusCard": "⬇", "Summon": "📢", "Sleep": "💤",
                "Stun": "💫", "Escape": "🏃"}
-ORB_ICON = {"LightningOrb": "⚡", "FrostOrb": "❄", "DarkOrb": "🌑", "PlasmaOrb": "🔆", "GlassOrb": "💠"}
+ORB_ICON = {"Lightning": "⚡", "Frost": "❄", "Dark": "🌑", "Plasma": "🔆", "Glass": "💠"}
 MAP_ICON = {"Monster": "M", "Elite": "E", "Boss": "B", "RestSite": "R", "Shop": "$", "Treasure": "T",
             "Unknown": "?", "Ancient": "A"}
+MAP_COLOR = {"Elite": "red", "Boss": "bold red", "RestSite": "green", "Shop": "yellow", "Treasure": "cyan",
+             "Unknown": "medium_purple1"}
 MAP_TERM = {"Monster": "ENEMY", "Elite": "ELITE", "Boss": "BOSS", "RestSite": "REST", "Shop": "MERCHANT",
             "Treasure": "TREASURE", "Unknown": "UNKNOWN", "Ancient": "ANCIENT"}
 SPHERE_SYMBOL = {"hidden": "??", "empty": "·", "relic": "RR", "curse": "!!", "gold": "g", "big_gold": "G",
@@ -30,6 +34,28 @@ SPHERE_SYMBOL = {"hidden": "??", "empty": "·", "relic": "RR", "curse": "!!", "g
 def rich(*parts) -> Text:
     """Join strings and (text, style) pairs."""
     return Text.assemble(*(part for part in parts if part))
+
+
+class Hanging:
+    """Text whose wrapped lines keep the indentation of the line they belong to."""
+    INDENT = re.compile(r"\[\d+\] | *")
+
+    def __init__(self, text: Text):
+        self.text = text
+
+    def __rich_console__(self, console, options):
+        for line in self.text.split("\n", allow_blank=True):
+            indent = self.INDENT.match(line.plain).end()
+            wrapped = line[indent:].wrap(console, max(options.max_width - indent, 1)) or [Text()]
+            for i, part in enumerate(wrapped):
+                yield rich(" " * indent if i else line[:indent], part)
+
+    def __rich_measure__(self, console, options):
+        return Measurement.get(console, options, self.text)
+
+
+def pad(text: str, width: int) -> str:
+    return text + " " * (width - cell_len(text))
 
 
 def icons(text: str) -> str:
@@ -64,27 +90,31 @@ def ascension_name(level: int) -> str:
     return term("gameplay_ui", "ASCENSION_LEVEL").replace("{ascension}", str(level)) + f" · {title}"
 
 
-def bar(current: int, maximum: int, width: int = 16) -> Text:
-    filled = min(width, round(current / max(maximum, 1) * width))
-    return rich(("█" * filled, "red"), ("░" * (width - filled), "dim"))
+def health(info: dict, width: int = 16) -> Text:
+    """A bar that turns from green to yellow to red, or blue behind Block, as in the game."""
+    hp, maximum, block = info["hp"], max(info["max_hp"], 1), info.get("block")
+    color = "green" if hp * 2 > maximum else "yellow" if hp * 4 > maximum else "red"
+    filled = min(width, round(hp / maximum * width))
+    return rich(("█" * filled, "dodger_blue1" if block else color), ("░" * (width - filled), "dim"),
+                (f" {hp}/{info['max_hp']}", color), (f"  🛡{block}", "dodger_blue1") if block else None)
 
 
-def card(info: dict, price: Text | None = None, note: Text | None = None) -> Text:
-    """A card as a title line followed by its description and upgrade preview."""
+def card(info: dict, among: list[dict], price: Text | None = None) -> Text:
+    """A card as a title line followed by its description and upgrade preview. Lines up with the cards `among` it."""
     cost = info.get("card_cost", info["cost"])  # in the shop "cost" is the price
-    title = rich((info["name"], f"bold {TYPE_COLOR.get(info['type'], '')}"),
-                 (f"  {'X' if cost < 0 else cost}⚡", "cyan"))
-    if info.get("star_cost"):
-        title.append(f" {info['star_cost']}⭐", "yellow")
-    kind = term("gameplay_ui", f"CARD_TYPE.{info['type'].upper()}", info["type"])
+    title = rich((f"{'X' if cost < 0 else cost}⚡ ", "cyan"))
+    if any(c.get("star_cost") for c in among):
+        title.append(f"{info['star_cost']}⭐ " if info.get("star_cost") else "    ", "yellow")
+    title.append(info["name"], f"bold {TYPE_COLOR.get(info['type'], '')}")
+    title.append(" " * (max(cell_len(c["name"]) for c in among) - cell_len(info["name"])))
+    kind = pad(term("gameplay_ui", f"CARD_TYPE.{info['type'].upper()}", info["type"]),
+               cell_len(term("gameplay_ui", "CARD_TYPE.ATTACK")))
     rarity = term("gameplay_ui", f"CARD_RARITY.{info['rarity'].upper()}", info["rarity"])
     title.append(f"  {kind}", "dim").append(f" {rarity}", RARITY_COLOR.get(info["rarity"], "dim"))
-    for key, style in (("enchantment", "magenta"), ("affliction", "red")):
+    for key, style in (("enchantment", "medium_purple1"), ("affliction", "red")):
         if info.get(key):
             amount = info.get(f"{key}_amount", "")
             title.append(f"  {info[key]}{f' {amount}' if amount else ''}", style)
-    if note:
-        title.append("  ").append_text(note)
     if price:
         title.append("  ").append_text(price)
     parts = [title, Text(f"  {icons(info['description'])}".replace("\n", "\n  "), "dim")]
@@ -150,15 +180,10 @@ def power(info: dict, detail: bool) -> Text:
     return text
 
 
-def block(amount: int) -> tuple[str, str] | None:
-    return (f"  🛡{amount}", "dodger_blue1") if amount else None
-
-
 def status(state: dict) -> Text:
     """The one-line summary of the player and the position in the run."""
     player, context = state["player"], state.get("context") or {}
-    text = rich((player["name"], "bold"), "  HP ", bar(player["hp"], player["max_hp"]),
-                (f" {player['hp']}/{player['max_hp']}", "red"), block(player.get("block") or 0),
+    text = rich((player["name"], "bold"), "  HP ", health(player),
                 (f"  {player['gold']} {term('static_hover_tips', 'MONEY_POUCH.title')}", "yellow"),
                 f"  {t('Deck', '牌组')} {player['deck_size']}")
     if context.get("act"):
@@ -182,19 +207,20 @@ def side(state: dict) -> Text:
 def intent(info: dict) -> Text:
     text = Text(INTENT_ICON.get(info["type"], "❔"))
     if info.get("damage") is not None:
-        text.append(f"{info['damage']}" + (f"×{info['hits']}" if info.get("hits") else ""), "bold red")
+        text.append(f" {info['damage']}" + (f"×{info['hits']}" if info.get("hits") else ""), "bold red")
     else:
-        text.append(f" {info.get('description', '')}", "dim")
+        text.append(f" {info.get('description', '')}")
     return text
 
 
-def enemy(info: dict) -> Text:
+def enemy(info: dict, among: list[dict]) -> Text:
+    """An enemy, its intents and its powers. Lines up with the enemies `among` it."""
     label = f"[{info['index']}] " if "index" in info else f"{t('Defeated', '已倒下')} "
-    text = rich((label, "dim"), (info["name"], "bold"), "  ", bar(info["hp"], info["max_hp"]),
-                f" {info['hp']}/{info['max_hp']}", block(info["block"]))
+    text = rich((label, "dim"), (pad(info["name"], max(cell_len(e["name"]) for e in among)), "bold"), "  ",
+                health(info))
     for part in info["intents"] or []:
         text.append("  ").append_text(intent(part))
-    return lines([text, *(rich("      ", power(p, detail=True)) for p in info["powers"] or [])])
+    return lines([text, *(rich("    ", power(p, detail=True)) for p in info["powers"] or [])])
 
 
 def combat(state: dict) -> Text:
@@ -207,8 +233,7 @@ def combat(state: dict) -> Text:
                   f"  {t('Exhaust Pile', '消耗牌堆')} {state['exhaust_pile_count']}")]
     parts += [rich("  ", power(p, detail=True)) for p in state["player_powers"] or []]
     if osty := state.get("osty"):
-        parts.append(rich(f"  🦴 {osty['name']}  ", bar(osty["hp"], osty["max_hp"]),
-                          f" {osty['hp']}/{osty['max_hp']}", block(osty.get("block") or 0)))
+        parts.append(rich(f"  🦴 {osty['name']}  ", health(osty)))
     if arrows := state.get("arrows"):
         parts.append(Text(f"  🏹 {term('static_hover_tips', 'ARROW.title')} {arrows['available']}/{arrows['total']}"))
     if melodies := state.get("melodies"):
@@ -217,7 +242,11 @@ def combat(state: dict) -> Text:
     if orbs := state.get("orbs"):
         shown = "  ".join(f"{ORB_ICON.get(o['type'], '○')}{o['name']} {o['passive']}/{o['evoke']}" for o in orbs)
         parts.append(Text(f"  {shown}  ({len(orbs)}/{state.get('orb_slots', len(orbs))})"))
-    parts += [Text(), *(enemy(e) for e in state["enemies"] + (state["reviving"] or []))]
+    enemies = state["enemies"] + (state["reviving"] or [])
+    for i, info in enumerate(enemies):
+        if i == 0 or any(e["powers"] for e in enemies):  # without powers they are a compact table
+            parts.append(Text())
+        parts.append(enemy(info, enemies))
     return lines(parts)
 
 
@@ -263,7 +292,7 @@ def scene(state: dict) -> Text:
 
 
 def deck(cards: list[dict]) -> Text:
-    return lines(card(c) for c in cards) if cards else Text(t("Empty", "空"), "dim")
+    return lines(card(c, cards) for c in cards) if cards else Text(t("Empty", "空"), "dim")
 
 
 CELL = 4  # characters per map column
@@ -281,6 +310,15 @@ def game_map(data: dict, choices: dict[tuple[int, int], int]) -> Text:
     current = data.get("current_coord")
     here = (current["col"], current["row"]) if current else None
 
+    # Fade the nodes that can no longer be reached, and show the path so far in bold.
+    visited = {at for at, node in nodes.items() if node.get("visited")} | {here}
+    ahead, queue = set(), list(choices) or ([here] if here else [at for at in nodes if at[1] == rows[-1]])
+    while queue:
+        at = queue.pop()
+        if at in nodes and at not in ahead:
+            ahead.add(at)
+            queue += [(child["col"], child["row"]) for child in nodes[at].get("children") or []]
+
     parts, marked = [], set()
     for i, row in enumerate(rows):
         line = Text(" " * width)
@@ -289,12 +327,15 @@ def game_map(data: dict, choices: dict[tuple[int, int], int]) -> Text:
             node = nodes.get((col, row))
             if not node:
                 continue
-            icon, style, at = MAP_ICON.get(node["type"], "?"), "", col * CELL + CELL // 2
+            icon, at = MAP_ICON.get(node["type"], "?"), col * CELL + CELL // 2
+            style = MAP_COLOR.get(node["type"], "")
             if (col, row) == here:
-                icon, style = f"[{icon}]", "bold green"
+                icon, style = f"[{icon}]", "bold"
             elif (col, row) in choices:
-                icon, style = f"{choices[col, row]}:{icon}", "bold yellow"
-            elif node.get("visited"):
+                icon, style = f"{choices[col, row]}:{icon}", f"bold reverse {style}"
+            elif (col, row) in visited:
+                style = "bold"
+            elif (col, row) not in ahead:
                 style = "dim"
             start = at - len(icon) // 2
             if node.get("marks"):
@@ -305,14 +346,18 @@ def game_map(data: dict, choices: dict[tuple[int, int], int]) -> Text:
             line = rich(line[:at], (icon, style), line[at + len(icon):])
         parts.append(rich((f"{row:>3} ", "dim"), line))
         if i + 1 < len(rows):
-            edges = [" "] * width
+            edges = [(" ", "")] * width
             for (col, node_row), node in nodes.items():
                 if node_row != rows[i + 1]:
                     continue
                 for child in node.get("children") or []:
                     if child["row"] == row:
                         at = (col + child["col"]) * CELL // 2 + CELL // 2
-                        edges[at] = "|" if child["col"] == col else "/" if child["col"] > col else "\\"
-            parts.append(Text("    " + "".join(edges), "dim"))
-    legend = "  ".join(f"{icon}={node_name(kind)}" for kind, icon in MAP_ICON.items())
-    return lines([*parts, Text(), Text("  ".join([legend, *sorted(marked)]), "dim")])
+                        style = ("bold" if {(col, node_row), (child["col"], row)} <= visited
+                                 else "" if (col, node_row) in ahead or (col, node_row) == here else "dim")
+                        if edges[at][0] == " " or edges[at][1] == "dim" or style == "bold":
+                            edges[at] = ("|" if child["col"] == col else "/" if child["col"] > col else "\\", style)
+            parts.append(rich("    ", *edges))
+    legend = Text("  ").join(rich((icon, MAP_COLOR.get(kind, "")), (f" {node_name(kind)}", "dim"))
+                             for kind, icon in MAP_ICON.items())
+    return lines([*parts, Text(), legend, *(Text(mark, "dim") for mark in sorted(marked))])

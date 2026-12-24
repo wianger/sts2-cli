@@ -46,7 +46,7 @@ from engine import (
     term,
 )
 from game_log import GameLogger
-from render import rich
+from render import Hanging, rich
 from rich.text import Text
 
 
@@ -77,7 +77,8 @@ def enemy_targets(state: dict, action: str, args: dict, damage: list[dict] | Non
     if len(state["enemies"]) < 2:
         return None
     hits = {d["target_index"]: (f"\n      -{d['damage']}", "bold red") for d in damage or [] if "damage" in d}
-    return numbered([Choice(rich(render.enemy(e), hits.get(e["index"])), action, {**args, "target_index": e["index"]})
+    return numbered([Choice(rich(render.enemy(e, state["enemies"]), hits.get(e["index"])), action,
+                            {**args, "target_index": e["index"]})
                      for e in state["enemies"]])
 
 
@@ -101,8 +102,8 @@ def choices_for(state: dict) -> list[Choice]:
     skip = term("gameplay_ui", "CHOOSE_CARD_SKIP_BUTTON")
 
     if decision == "map_select":
-        return numbered([Choice(f"{render.MAP_ICON.get(n['type'], '?')}  {render.node_name(n['type'])}"
-                                f"{render.marks(n)}",
+        return numbered([Choice(rich((f"{render.MAP_ICON.get(n['type'], '?')}  {render.node_name(n['type'])}",
+                                      render.MAP_COLOR.get(n["type"], "")), render.marks(n)),
                                 "select_map_node", {"col": n["col"], "row": n["row"]}) for n in state["choices"]])
 
     if decision == "combat_play":
@@ -112,12 +113,14 @@ def choices_for(state: dict) -> list[Choice]:
             targets = None
             if info["target_type"] == "AnyEnemy":
                 targets = enemy_targets(state, "play_card", args, info.get("damage_by_target"))
-            cards.append(Choice(render.card(info), "play_card", args, enabled=info["can_play"], targets=targets))
+            cards.append(Choice(render.card(info, state["hand"]), "play_card", args,
+                                enabled=info["can_play"], targets=targets))
         end = term("gameplay_ui", "END_TURN_BUTTON").replace("{turnNumber}", str(state["round"]))
         return [*numbered(cards), Choice(end, "end_turn", key="e")]
 
     if decision == "card_reward":
-        choices = [Choice(render.card(c), "select_card_reward", {"card_index": c["index"]}) for c in state["cards"]]
+        choices = [Choice(render.card(c, state["cards"]), "select_card_reward", {"card_index": c["index"]})
+                   for c in state["cards"]]
         choices += [Choice(rich((a["name"], "cyan")), "card_reward_alternative", {"id": a["id"]})
                     for a in state["alternatives"]]
         return numbered(choices) + ([Choice(skip, "skip_card_reward", key="s")] if state["can_skip"] else [])
@@ -129,7 +132,7 @@ def choices_for(state: dict) -> list[Choice]:
         return [*potion_choices(state), Choice(skip, "skip_potion_reward", key="s")]
 
     if decision == "bundle_select":
-        return numbered([Choice(render.lines(render.card(c) for c in b["cards"]),
+        return numbered([Choice(render.deck(b["cards"]),
                                 "select_bundle", {"bundle_index": b["index"]}) for b in state["bundles"]])
 
     if decision == "event_choice":
@@ -146,11 +149,13 @@ def choices_for(state: dict) -> list[Choice]:
     if decision == "shop":
         gold = state["player"]["gold"]
         choices = []
-        for kind, show in (("card", render.card), ("relic", render.item), ("potion", render.item)):
-            for offer in state[f"{kind}s"]:
-                if offer["is_stocked"]:
-                    choices.append(Choice(show(offer, price(offer["cost"], gold)), f"buy_{kind}",
-                                          {f"{kind}_index": offer["index"]}, enabled=offer["cost"] <= gold))
+        for kind in ("card", "relic", "potion"):
+            offers = [offer for offer in state[f"{kind}s"] if offer["is_stocked"]]
+            for offer in offers:
+                cost = price(offer["cost"], gold)
+                label = render.card(offer, offers, cost) if kind == "card" else render.item(offer, cost)
+                choices.append(Choice(label, f"buy_{kind}", {f"{kind}_index": offer["index"]},
+                                      enabled=offer["cost"] <= gold))
         removal = []
         if cost := state.get("card_removal_cost"):
             title = term("merchant_room", "MERCHANT.cardRemovalService.title")
@@ -224,7 +229,7 @@ class InfoScreen(ModalScreen):
         with VerticalScroll(id="info") as box:
             box.border_title = self.title_text
             box.border_subtitle = "Esc"
-            yield Static(self.body)
+            yield Static(Hanging(self.body))
 
 
 class PlayApp(App):
@@ -244,6 +249,10 @@ class PlayApp(App):
     #sphere { height: auto; max-height: 65%; display: none; }
     .no-scene #scene-box { display: none; }
     .no-scene #choices { height: 1fr; max-height: 100%; }
+    .menu #side-box, .menu #scene-box { display: none; }
+    .menu #left { align: center middle; }
+    .menu #prompt { width: 90%; max-width: 100; text-align: center; }
+    .menu #choices { width: 90%; max-width: 100; height: auto; max-height: 80%; }
     InfoScreen { align: center middle; }
     #info { width: 90%; height: 90%; border: round $accent; padding: 0 1; background: $surface; }
     """
@@ -294,10 +303,9 @@ class PlayApp(App):
 
     def show_menu(self) -> None:
         self.state = None
-        self.query_one("#status", Static).update(rich(("sts2-cli", "bold"), "  Slay the Spire 2"))
-        self.show_scene(Text())
-        self.query_one("#side", Static).update("")
-        self.ask(t("New run", "新游戏"), numbered([
+        self.query_one("#status", Static).update(rich(("sts2-cli", "bold")))
+        self.query_one("#main").add_class("menu")
+        self.ask(f"Slay the Spire 2\n\n{t('New run', '新游戏')}\n", numbered([
             Choice(render.character_name(c), call=lambda c=c: self.choose_ascension(c)) for c in CHARACTERS])
             + [Choice(rich((t("Continue: ", "继续："), "cyan"), text), call=lambda p=path: self.load(p))
                for path, text in list_saves()])
@@ -308,7 +316,7 @@ class PlayApp(App):
             self.start_run()
 
         levels = [Choice(render.ascension_name(n), call=lambda n=n: start(n)) for n in range(MAX_ASCENSION + 1)]
-        self.ask(render.character_name(character), numbered(levels), back=self.show_menu)
+        self.ask(f"{render.character_name(character)}\n", numbered(levels), back=self.show_menu)
 
     def load(self, path: str) -> None:
         self.save_path = path
@@ -416,7 +424,7 @@ class PlayApp(App):
     def show_state(self) -> None:
         state = self.state
         self.query_one("#status", Static).update(render.status(state))
-        self.query_one("#side", Static).update(render.side(state))
+        self.query_one("#side", Static).update(Hanging(render.side(state)))
         scene = render.scene(state)
         if state["decision"] == "map_select":
             scene = render.game_map(self.map_data, {(n["col"], n["row"]): i for i, n in enumerate(state["choices"])})
@@ -438,7 +446,8 @@ class PlayApp(App):
 
     def show_scene(self, scene: Text) -> None:
         """Without a scene, the list of choices gets the whole height."""
-        self.query_one("#scene", Static).update(scene)
+        self.query_one("#main").remove_class("menu")
+        self.query_one("#scene", Static).update(Hanging(scene))
         self.query_one("#left").set_class(not scene.plain, "no-scene")
 
     def map_nodes(self) -> list[dict]:
@@ -454,8 +463,9 @@ class PlayApp(App):
         widget = self.query_one("#choices", OptionList)
         widget.display = True
         widget.clear_options()
-        widget.add_options([Option(rich((f"{c.key or ' '} ", "bold yellow"), c.label), disabled=not c.enabled)
-                            for c in choices])
+        labels = [rich((f"{c.key or ' '} ", "bold yellow"), c.label) for c in choices]
+        widget.add_options([Option(Hanging(label if c.enabled else Text(label.plain, "dim")), disabled=not c.enabled)
+                            for c, label in zip(choices, labels, strict=True)])
         first = next((i for i, c in enumerate(choices) if c.enabled), None)
         widget.highlighted = first if highlight is None else highlight
         widget.focus()
@@ -469,10 +479,11 @@ class PlayApp(App):
         for info in state["cards"]:
             index = info["index"]
             if high == 1:
-                choices.append(Choice(render.card(info), "select_cards", {"indices": str(index)}))
+                choices.append(Choice(render.card(info, state["cards"]), "select_cards", {"indices": str(index)}))
             else:
                 mark = ("[✓] ", "bold green") if index in self.picked else ("[ ] ", "dim")
-                choices.append(Choice(rich(mark, render.card(info)), call=lambda i=index: self.toggle_card(i)))
+                label = rich(mark, render.card(info, state["cards"]))
+                choices.append(Choice(label, call=lambda i=index: self.toggle_card(i)))
         numbered(choices)
         if high > 1:
             choices.append(Choice(f"{t('Confirm', '确认')} ({len(self.picked)}/{high})", "select_cards",
