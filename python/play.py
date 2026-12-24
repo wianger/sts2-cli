@@ -132,9 +132,8 @@ def choices_for(state: dict) -> list[Choice]:
                                 "select_bundle", {"bundle_index": b["index"]}) for b in state["bundles"]])
 
     if decision == "event_choice":
-        return numbered([Choice(rich((o["title"], "bold"), (f"\n  {render.icons(o['description'])}", "dim")),
-                                "choose_option", {"option_index": o["index"]}, enabled=not o["is_locked"])
-                         for o in state["options"]])
+        return numbered([Choice(render.option(o), "choose_option", {"option_index": o["index"]},
+                                enabled=not o["is_locked"]) for o in state["options"]])
 
     if decision == "rest_site":
         choices = numbered([Choice(rich((o["name"], "bold"), (f"\n  {render.icons(o['description'])}", "dim")),
@@ -242,6 +241,8 @@ class PlayApp(App):
     #choices { height: auto; max-height: 65%; border: none; }
     #choices > .option-list--option-highlighted { background: $accent 25%; }
     #sphere { height: auto; max-height: 65%; display: none; }
+    .no-scene #scene-box { display: none; }
+    .no-scene #choices { height: 1fr; max-height: 100%; }
     InfoScreen { align: center middle; }
     #info { width: 90%; height: 90%; border: round $accent; padding: 0 1; background: $surface; }
     """
@@ -263,7 +264,8 @@ class PlayApp(App):
         for key, action, label in (
                 ("d", "deck", t("Deck", "牌组")), ("m", "map", t("Map", "地图")),
                 ("p", "piles", t("Piles", "牌堆")), ("o", "potions", t("Potions", "药水")),
-                ("i", "items", t("Relics", "遗物")), ("t", "tool", t("Divination size", "占卜大小")),
+                ("i", "items", t("Relics", "遗物")), ("h", "tips", t("Explain", "说明")),
+                ("t", "tool", t("Divination size", "占卜大小")),
                 ("escape", "back", t("Back", "返回")), ("q", "leave", t("Quit", "退出"))):
             self.bind(key, action, description=label)
 
@@ -291,8 +293,8 @@ class PlayApp(App):
     def show_menu(self) -> None:
         self.state = None
         self.query_one("#status", Static).update(rich(("sts2-cli", "bold"), "  Slay the Spire 2"))
-        for name in ("#scene", "#side"):
-            self.query_one(name, Static).update("")
+        self.show_scene(Text())
+        self.query_one("#side", Static).update("")
         self.ask(t("New run", "新游戏"), numbered([
             Choice(render.character_name(c), call=lambda c=c: self.choose_ascension(c)) for c in CHARACTERS])
             + [Choice(rich((t("Continue: ", "继续："), "cyan"), text), call=lambda p=path: self.load(p))
@@ -380,7 +382,7 @@ class PlayApp(App):
             text = t("Combat stalled. Stopping without recording a defeat; see the game log for details.",
                      "战斗卡住了，本次运行已停止，未判定为死亡；详情请查看游戏日志。")
         self.auto = False
-        self.query_one("#scene", Static).update(rich((text, "red")))
+        self.show_scene(rich((text, "red")))
         self.ask("", self.end_choices())
 
     def end_choices(self) -> list[Choice]:
@@ -412,7 +414,7 @@ class PlayApp(App):
         scene = render.scene(state)
         if state["decision"] == "map_select":
             scene = render.game_map(self.map_data, {(n["col"], n["row"]): i for i, n in enumerate(state["choices"])})
-        self.query_one("#scene", Static).update(scene)
+        self.show_scene(scene)
         box = self.query_one("#scene-box")
         box.scroll_home(animate=False)
         if state["decision"] == "map_select":  # the map is taller than the box; show the next nodes
@@ -427,6 +429,11 @@ class PlayApp(App):
             self.ask("", self.end_choices())
         else:
             self.ask(prompt_for(state), choices_for(state))
+
+    def show_scene(self, scene: Text) -> None:
+        """Without a scene, the list of choices gets the whole height."""
+        self.query_one("#scene", Static).update(scene)
+        self.query_one("#left").set_class(not scene.plain, "no-scene")
 
     def map_nodes(self) -> list[dict]:
         bosses = [self.map_data[key] for key in ("boss", "second_boss") if self.map_data.get(key)]
@@ -540,6 +547,8 @@ class PlayApp(App):
             return action in ("dismiss", "quit")
         if action in ("deck", "map", "items"):
             return self.state is not None
+        if action == "tips":
+            return self.state is not None and bool(render.all_tips(self.state))
         if action == "piles":
             return decision == "combat_play"
         if action == "potions":
@@ -562,6 +571,9 @@ class PlayApp(App):
 
     def action_items(self) -> None:
         self.push_screen(InfoScreen(t("Relics and potions", "遗物和药水"), render.side(self.state)))
+
+    def action_tips(self) -> None:
+        self.push_screen(InfoScreen(t("Explanations", "说明"), render.tips(render.all_tips(self.state))))
 
     def action_map(self) -> None:
         self.look("get_map", lambda data: InfoScreen(t("Map", "地图"), render.game_map(data, {})))

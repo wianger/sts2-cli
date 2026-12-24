@@ -228,3 +228,18 @@ class TestCombatEdgeCases:
                 break
         assert state["decision"] == "game_over"
         assert state["victory"] is False
+
+
+def test_defeated_enemy_that_revives_stays_visible(game):
+    game.skip_neow(game.start(seed="revive"))
+    game.set_player(hp=999, max_hp=999, deck=["BLUDGEON"] * 10, relics=[])
+    state = game.enter_room("combat", encounter="DECIMILLIPEDE_ELITE")
+    assert len(state["enemies"]) == 3 and not state["reviving"]
+    while not state["reviving"]:
+        state = game.auto_combat(state)
+    assert len(state["enemies"]) == 2
+    assert [(e["hp"], e["powers"][0]["id"]) for e in state["reviving"]] == [(0, "REATTACH_POWER")]
+    assert game.act("play_card", card_index=0, target_index=2)["type"] == "error"
+    for _ in range(2):
+        state = game.act("end_turn")
+    assert len(state["enemies"]) == 3

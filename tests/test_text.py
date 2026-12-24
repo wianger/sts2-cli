@@ -39,6 +39,7 @@ def test_all_cards_relics_and_potions(game, lang, part):
     assert state["player"]["deck_size"] > 100
     assert len(state["player"]["relics"]) > 50
     assert not [text for text in texts(state) if UNRESOLVED.search(text)]
+    assert any(card.get("tips") for card in state["player"]["deck"])
 
 
 def test_combat_values_are_live(game):
@@ -69,3 +70,20 @@ def test_piles(game):
     seen = Counter(c["id"] for pile in ("draw", "discard", "exhaust") for c in piles[pile])
     seen += Counter(c["id"] for c in state["hand"])
     assert not Counter(c["id"] for c in state["player"]["deck"]) - seen
+
+
+def test_event_options_explain_what_they_give(game):
+    begin(game)
+    game.set_player(gold=300)
+    option = game.enter_room("event", event="POTION_COURIER")["options"][0]
+    assert [tip["title"] for tip in option["tips"]] == ["Foul Potion"]
+    assert not option["will_kill"]
+    tips = game.enter_room("event", event="AMALGAMATOR")["options"][0]["tips"]
+    assert [(tip["title"], tip["type"]) for tip in tips] == [("Ultimate Strike", "Attack")]
+
+
+def test_deadly_event_option_is_marked(game):
+    begin(game)
+    game.enter_room("event", event="TRIAL")
+    options = game.act("choose_option", option_index=1)["options"]
+    assert [option["will_kill"] for option in options] == [False, True]

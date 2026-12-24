@@ -90,6 +90,41 @@ def item(info: dict, price: Text | None = None) -> Text:
     return lines([title, Text(f"  {icons(info['description'])}", "dim")])
 
 
+def tips(items: list[dict]) -> Text:
+    """What the game explains when the mouse is over an item."""
+    return lines(rich("  ", (tip["title"], "bold"), (f" {tip['cost']}⚡", "cyan") if tip.get("cost", -1) >= 0 else None,
+                      (f"  {icons(tip['description'])}".replace("\n", " "), "dim")) for tip in items)
+
+
+def option(info: dict) -> Text:
+    """An option of an event."""
+    parts = [rich((info["title"], "bold"),
+                  (f"  💀 {t('This will kill you', '选择后你会死亡')}", "bold red") if info["will_kill"] else None),
+             Text(f"  {icons(info['description'])}", "dim")]
+    if info.get("tips"):
+        parts.append(tips(info["tips"]))
+    return lines(parts)
+
+
+def all_tips(state: dict) -> list[dict]:
+    """The explanations of everything on the screen, each one once."""
+    found = {}
+
+    def visit(value) -> None:
+        if isinstance(value, list):
+            for entry in value:
+                visit(entry)
+        elif isinstance(value, dict):
+            for tip in value.get("tips") or []:
+                found[tip["title"], tip["description"]] = tip
+            for key, entry in value.items():
+                if key not in ("tips", "deck"):
+                    visit(entry)
+
+    visit(state)
+    return list(found.values())
+
+
 def power(info: dict, detail: bool) -> Text:
     amount = info["amount"]
     text = rich((info["name"], "red" if amount < 0 else "green"), f" {amount}" if amount else "")
@@ -137,7 +172,8 @@ def intent(info: dict) -> Text:
 
 
 def enemy(info: dict) -> Text:
-    text = rich((f"[{info['index']}] ", "dim"), (info["name"], "bold"), "  ", bar(info["hp"], info["max_hp"]),
+    label = f"[{info['index']}] " if "index" in info else f"{t('Defeated', '已倒下')} "
+    text = rich((label, "dim"), (info["name"], "bold"), "  ", bar(info["hp"], info["max_hp"]),
                 f" {info['hp']}/{info['max_hp']}", block(info["block"]))
     for part in info["intents"] or []:
         text.append("  ").append_text(intent(part))
@@ -161,7 +197,7 @@ def combat(state: dict) -> Text:
     if orbs := state.get("orbs"):
         shown = "  ".join(f"{ORB_ICON.get(o['type'], '○')}{o['name']} {o['passive']}/{o['evoke']}" for o in orbs)
         parts.append(Text(f"  {shown}  ({len(orbs)}/{state.get('orb_slots', len(orbs))})"))
-    parts += [Text(), *(enemy(e) for e in state["enemies"])]
+    parts += [Text(), *(enemy(e) for e in state["enemies"] + (state["reviving"] or []))]
     return lines(parts)
 
 

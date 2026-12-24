@@ -229,3 +229,21 @@ def test_map_shows_both_bosses():
     assert "0:B" in lines[0]
     assert "|" in lines[1]
     assert "[B]" in lines[2]
+
+
+def test_long_lists_use_the_whole_height_and_texts_are_explained():
+    async def script(app, pilot):
+        await reach(app, pilot, "map_select")
+        app.state = app.engine.send("enter_room", type="shop")
+        app.show_state()
+        await pilot.pause()
+        assert app.query_one("#choices").size.height > 35
+        app.state = app.engine.send("enter_room", type="event", event="AMALGAMATOR")
+        app.show_state()
+        await pilot.pause()
+        assert app.query_one("#scene-box").display
+        assert "Ultimate Strike" in str(app.choices[0].label)
+        await pilot.press("h")
+        assert "Ultimate Strike" in str(app.screen.body)
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)

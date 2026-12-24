@@ -118,6 +118,7 @@ public partial class RunSimulator
             ["description"] = Description(card, pile),
             ["stats"] = BaseStats(card),
             ["keywords"] = Keywords(card) is { Count: > 0 } keywords ? keywords : null,
+            ["tips"] = Tips(() => card.HoverTips),
         };
         if (card.Enchantment is { } enchantment)
         {
@@ -148,7 +149,34 @@ public partial class RunSimulator
         ["name"] = Text(potion.Title),
         ["description"] = Text(potion.DynamicDescription),
         ["target_type"] = potion.TargetType.ToString(),
+        ["tips"] = Tips(() => potion.ExtraHoverTips),
     };
+
+    /// <summary>What the game explains when the mouse is over an item: keywords, powers, and the cards or potions it gives.</summary>
+    private static List<Dictionary<string, object?>>? Tips(Func<IEnumerable<IHoverTip>> read)
+    {
+        try
+        {
+            var tips = IHoverTip.RemoveDupes(read()).Select(tip => tip switch
+            {
+                CardHoverTip { Card: var card } => new Dictionary<string, object?>
+                {
+                    ["title"] = card.Title,
+                    ["description"] = Description(card),
+                    ["cost"] = card.EnergyCost.GetResolved(),
+                    ["type"] = card.Type.ToString(),
+                },
+                HoverTip text => new() { ["title"] = Plain(text.Title ?? ""), ["description"] = Plain(text.Description) },
+                _ => throw new NotSupportedException(tip.GetType().Name),
+            }).ToList();
+            return tips.Count > 0 ? tips : null;
+        }
+        catch (Exception ex)
+        {
+            Log($"Cannot read hover tips: {ex.Message}");
+            return null;
+        }
+    }
 
     private static Dictionary<string, object?> IndexedCardInfo(CardModel card, int index)
     {
@@ -228,18 +256,15 @@ public partial class RunSimulator
             ["energy"] = pcs.Energy,
             ["max_energy"] = pcs.MaxEnergy,
             ["hand"] = pcs.Hand.Cards.Select((card, i) => HandCardInfo(card, i, enemies)).ToList(),
-            ["enemies"] = enemies.Select((e, i) => new Dictionary<string, object?>
+            ["enemies"] = enemies.Select((e, i) =>
             {
-                ["index"] = i,
-                ["id"] = e.Monster?.Id.Entry,
-                ["name"] = e.Name,
-                ["hp"] = e.CurrentHp,
-                ["max_hp"] = e.MaxHp,
-                ["block"] = e.Block,
-                ["intents"] = e.Monster?.NextMove?.Intents.Select(intent => IntentInfo(intent, e, combat.PlayerCreatures)).ToList()
-                    is { Count: > 0 } intents ? intents : null,
-                ["powers"] = Powers(e),
+                var info = EnemyInfo(e, combat.PlayerCreatures);
+                info["index"] = i;
+                return info;
             }).ToList(),
+            // Defeated enemies that stay in the fight, because they come back (Decimillipede). They cannot be targeted.
+            ["reviving"] = combat.Enemies.Where(e => e.IsDead).Select(e => EnemyInfo(e, combat.PlayerCreatures)).ToList()
+                is { Count: > 0 } reviving ? reviving : null,
             ["player_powers"] = Powers(player.Creature),
             ["draw_pile_count"] = pcs.DrawPile.Cards.Count,
             ["discard_pile_count"] = pcs.DiscardPile.Cards.Count,
@@ -273,6 +298,18 @@ public partial class RunSimulator
             };
         return Decision("combat_play", fields);
     }
+
+    private static Dictionary<string, object?> EnemyInfo(Creature enemy, IReadOnlyList<Creature> players) => new()
+    {
+        ["id"] = enemy.Monster?.Id.Entry,
+        ["name"] = enemy.Name,
+        ["hp"] = enemy.CurrentHp,
+        ["max_hp"] = enemy.MaxHp,
+        ["block"] = enemy.Block,
+        ["intents"] = enemy.Monster?.NextMove?.Intents.Select(intent => IntentInfo(intent, enemy, players)).ToList()
+            is { Count: > 0 } intents ? intents : null,
+        ["powers"] = Powers(enemy),
+    };
 
     private static Dictionary<string, object?> IntentInfo(AbstractIntent intent, Creature enemy, IReadOnlyList<Creature> players)
     {
@@ -438,6 +475,8 @@ public partial class RunSimulator
                 ["description"] = EventText(option.Description),
                 ["text_key"] = option.TextKey,
                 ["is_locked"] = option.IsLocked,
+                ["will_kill"] = option.WillKillPlayer?.Invoke(_runState!.Players[0]) ?? false,
+                ["tips"] = Tips(() => option.HoverTips),
             }).ToList(),
         });
     }
@@ -608,6 +647,7 @@ public partial class RunSimulator
         ["name"] = Text(relic.Title),
         ["description"] = Text(relic.DynamicDescription),
         ["counter"] = relic.ShowCounter ? relic.DisplayAmount : null,
+        ["tips"] = Tips(() => relic.HoverTipsExcludingRelic),
     };
 
     /// <summary>Common context added to every decision point.</summary>

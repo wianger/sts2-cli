@@ -40,7 +40,12 @@ public partial class RunSimulator
 
     private static void SetLanguage(string lang)
     {
-        var language = lang == "zh" ? "zhs" : "eng";
+        var language = lang switch
+        {
+            "en" => "eng",
+            "zh" => "zhs",
+            _ => throw new ArgumentException($"Unknown language '{lang}', expected 'en' or 'zh'"),
+        };
         AccessTools.Method(typeof(LocManager), "SetLanguageInternal").Invoke(LocManager.Instance,
             new object[] { language, LocTables[language], false, new List<LocValidationError>() });
     }

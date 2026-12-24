@@ -26,8 +26,8 @@ public partial class RunSimulator
 
             var save = readResult.SaveData;
             var loaded = RunState.FromSerializable(save);
+            SetLanguage(lang); // may reject the language, so before anything changes
             CleanUp();
-            SetLanguage(lang);
             _runState = loaded;
             RunManager.Instance.SetUpSavedSingleplayer(_runState, save).GetAwaiter().GetResult();
             AttachToRun();

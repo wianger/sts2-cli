@@ -19,6 +19,11 @@ class TestLanguage:
         has_chinese = any(any(ord(ch) > 0x4e00 for ch in name) for name in names)
         assert has_chinese, f"Expected Chinese card names, got: {names[:3]}"
 
+    def test_unknown_lang_is_rejected(self, game):
+        state = game.start(seed="lang_bad")
+        assert game.start(lang="xx")["type"] == "error"
+        assert game.send({"cmd": "get_state"}) == state
+
     def test_default_lang_is_english(self, game):
         """Without lang param, should default to English."""
         state = game.send({"cmd": "start_run", "character": "Ironclad", "seed": "lang_def1"})
