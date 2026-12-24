@@ -1,7 +1,16 @@
 """Turn engine states into Rich text. Nothing here talks to the engine or handles input."""
 
+import re
+
+import rich._wrap
 from engine import t, term
 from rich.text import Text
+
+# Rich, and Textual through it, breaks lines only at spaces. Chinese has none, so a whole sentence would move to the
+# next line. Allow a break after every Chinese character, but not before closing or after opening punctuation.
+_WIDE = r"\u2e80-\u9fff\uf900-\ufaff\uff00-\uffef"
+rich._wrap.re_word = re.compile(
+    rf"\s*(?:[（“‘《「『【]*(?:[{_WIDE}]|[^\s{_WIDE}]+)[，。！？；：、）”’》」』】…]*|\S)\s*")
 
 TYPE_COLOR = {"Attack": "red", "Skill": "dodger_blue1", "Power": "magenta"}
 RARITY_COLOR = {"Rare": "yellow", "Uncommon": "cyan", "Ancient": "magenta"}

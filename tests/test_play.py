@@ -10,6 +10,7 @@ pytest.importorskip("textual")
 import engine
 import play
 from play import InfoScreen, PlayApp
+from textual.content import Content
 
 
 @pytest.fixture(autouse=True)
@@ -258,3 +259,13 @@ def test_map_marks_and_relic_status_are_shown():
     assert "Fur Coat" in play.choices_for(state)[0].label
     relic = {"name": "Lizard Tail", "description": "", "status": "UsedUp"}
     assert "Used up" in play.render.item(relic).plain
+
+
+def test_chinese_text_fills_the_line():
+    def wrap(text, width):
+        return [line.plain for line in Content(text).wrap(width)]
+
+    assert wrap("饥饿 4 当有敌人死亡时，获得力量。", 14) == ["饥饿 4 当有敌", "人死亡时，获得", "力量。"]
+    assert wrap("造成伤害，获得格挡。", 8) == ["造成伤", "害，获得", "格挡。"]  # no line starts with a comma
+    assert wrap("他说：“你好”", 8) == ["他说：", "“你好”"]
+    assert wrap("Gain 4 Strength.", 10) == ["Gain 4", "Strength."]
