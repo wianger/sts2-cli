@@ -162,6 +162,9 @@ def all_tips(state: dict) -> list[dict]:
             for entry in value:
                 visit(entry)
         elif isinstance(value, dict):
+            for info in (value.get("powers") or []) + (value.get("player_powers") or []):
+                if info["description"]:
+                    found[info["name"], info["description"]] = {"title": info["name"], **info}
             for tip in value.get("tips") or []:
                 found[tip["title"], tip["description"]] = tip
             for key, entry in value.items():
@@ -180,18 +183,19 @@ def power(info: dict, detail: bool) -> Text:
     return text
 
 
-def status(state: dict) -> Text:
-    """The one-line summary of the player and the position in the run."""
+def status(state: dict, width: int) -> Text:
+    """The summary of the player and the position in the run, on two lines if it is wider than `width`."""
     player, context = state["player"], state.get("context") or {}
     text = rich((player["name"], "bold"), "  HP ", health(player),
                 (f"  {player['gold']} {term('static_hover_tips', 'MONEY_POUCH.title')}", "yellow"),
                 f"  {t('Deck', '牌组')} {player['deck_size']}")
+    where = Text(style="dim")
     if context.get("act"):
-        text.append(f"  {act_name(context['act'])} {context['act_name']}"
-                    f" · {term('static_hover_tips', 'FLOOR.title')} {context['floor']}", "dim")
+        where.append(f"{act_name(context['act'])} {context['act_name']}"
+                    f" · {term('static_hover_tips', 'FLOOR.title')} {context['floor']}")
     if bosses := [context[key]["name"] for key in ("boss", "second_boss") if context.get(key)]:
-        text.append(f" · Boss {' + '.join(bosses)}", "dim")
-    return text
+        where.append(f" · Boss {' + '.join(bosses)}")
+    return rich(text, "\n" if text.cell_len + 2 + where.cell_len > width else "  ", where)
 
 
 def side(state: dict) -> Text:
@@ -213,7 +217,14 @@ def intent(info: dict) -> Text:
     return text
 
 
-def enemy(info: dict, among: list[dict], damage: int | None = None) -> Text:
+def powers(infos: list[dict] | None, indent: str, compact: bool) -> list[Text]:
+    """One line for each power with its description, or one line with all names."""
+    if compact and infos:
+        return [rich(indent, Text("  ").join(power(p, detail=False) for p in infos))]
+    return [rich(indent, power(p, detail=True)) for p in infos or []]
+
+
+def enemy(info: dict, among: list[dict], damage: int | None = None, compact: bool = False) -> Text:
     """An enemy, its intents and its powers. Lines up with the enemies `among` it. `damage` previews an attack."""
     text = rich((pad(info["name"], max(cell_len(e["name"]) for e in among)), "bold"), "  ",
                 health(info))
@@ -221,10 +232,11 @@ def enemy(info: dict, among: list[dict], damage: int | None = None) -> Text:
         text.append(f"  → HP {max(0, info['hp'] - max(0, damage - info['block']))}", "bold red")
     for part in info["intents"] or []:
         text.append("  ").append_text(intent(part))
-    return lines([text, *(rich("    ", power(p, detail=True)) for p in info["powers"] or [])])
+    return lines([text, *powers(info["powers"], "    ", compact)])
 
 
-def combat(state: dict) -> Text:
+def combat(state: dict, compact: bool = False) -> Text:
+    """The fight. `compact` leaves the descriptions of powers to the explanations, to fit into small windows."""
     stars = state.get("stars")
     parts = [rich((t(f"Round {state['round']}", f"第{state['round']}回合"), "bold"),
                   (f"  {state['energy']}/{state['max_energy']}⚡", "cyan"),
@@ -243,7 +255,7 @@ def combat(state: dict) -> Text:
                                    f"{last['damage_blocked']} blocked",
                                    f"上回合结束后：受到{last['damage_taken']}点伤害，"
                                    f"格挡了{last['damage_blocked']}点"), "dim"))
-    parts += [rich("  ", power(p, detail=True)) for p in state["player_powers"] or []]
+    parts += powers(state["player_powers"], "  ", compact)
     if osty := state.get("osty"):
         parts.append(rich(f"  🦴 {osty['name']}  ", health(osty)))
     if arrows := state.get("arrows"):
@@ -256,10 +268,10 @@ def combat(state: dict) -> Text:
         parts.append(Text(f"  {shown}  ({len(orbs)}/{state.get('orb_slots', len(orbs))})"))
     enemies = state["enemies"] + (state["reviving"] or [])
     for i, info in enumerate(enemies):
-        if i == 0 or any(e["powers"] for e in enemies):  # without powers they are a compact table
+        if i == 0 or not compact and any(e["powers"] for e in enemies):  # without powers they are a compact table
             parts.append(Text())
         label = f"[{info['index']}] " if "index" in info else f"{t('Defeated', '已倒下')} "
-        parts.append(rich((label, "dim"), enemy(info, enemies)))
+        parts.append(rich((label, "dim"), enemy(info, enemies, compact=compact)))
     return lines(parts)
 
 
@@ -280,14 +292,15 @@ def crystal_sphere(state: dict) -> Text:
 def game_over(state: dict) -> Text:
     won = state["victory"]
     return lines([rich((t("VICTORY", "胜利") if won else t("DEFEAT", "战败"), "bold green" if won else "bold red")),
-                  Text(f"{term('main_menu_ui', 'LEADERBOARDS.scoreHeader')} {state['score']}"), Text(), status(state)])
+                  Text(f"{term('main_menu_ui', 'LEADERBOARDS.scoreHeader')} {state['score']}"),
+                  Text(ascension_name(state["ascension"])), Text(f"{t('Seed', '种子')} {state['seed']}")])
 
 
-def scene(state: dict) -> Text:
+def scene(state: dict, compact: bool) -> Text:
     """What the player sees above the list of choices."""
     decision = state["decision"]
     if decision == "combat_play":
-        return combat(state)
+        return combat(state, compact)
     if decision == "crystal_sphere":
         return crystal_sphere(state)
     if decision == "game_over":
@@ -305,7 +318,15 @@ def scene(state: dict) -> Text:
 
 
 def deck(cards: list[dict]) -> Text:
-    return lines(card(c, cards) for c in cards) if cards else Text(t("Empty", "空"), "dim")
+    """Cards to look at. Equal ones are shown once, with their number."""
+    kinds: list[list] = []
+    for info in ({**c, "index": None} for c in cards):
+        if same := next((kind for kind in kinds if kind[0] == info), None):
+            same[1] += 1
+        else:
+            kinds.append([info, 1])
+    shown = [{**info, "name": f"{info['name']} ×{count}" if count > 1 else info["name"]} for info, count in kinds]
+    return lines(card(c, shown) for c in shown) if shown else Text(t("Empty", "空"), "dim")
 
 
 CELL = 4  # characters per map column

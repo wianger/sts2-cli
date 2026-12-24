@@ -169,6 +169,7 @@ def test_runs_save_themselves_until_they_end():
         app.engine.send("set_player", hp=1)
         await reach(app, pilot, "game_over")
         assert play.list_saves() == []
+        assert "Seed U1" in app.query_one("#scene").content.text.plain
 
     drive(PlayApp("Ironclad", "ui", log=False), script)
 
@@ -178,6 +179,10 @@ def test_abandoning_a_run_deletes_its_save():
         await reach(app, pilot, "map_select")
         assert play.list_saves()
         await pilot.press("q", "a")
+        assert "Are you sure?" in prompt(app)
+        await pilot.press("c")
+        assert play.list_saves() and prompt(app) == "Choose a path"
+        await pilot.press("q", "a", "y")
 
     drive(PlayApp("Ironclad", "ui", log=False), script)
     assert play.list_saves() == []
@@ -358,6 +363,29 @@ def test_cards_line_up_and_wrapped_lines_stay_indented():
     with console.capture() as capture:
         console.print(play.Hanging(Text("[0] Slime\n  Gain 4 Strength.\n")))
     assert [line.rstrip() for line in capture.get().splitlines()] == ["[0] Slime", "  Gain 4", "  Strength.", ""]
+
+
+def test_equal_cards_are_counted():
+    strike = {"name": "Strike", "cost": 1, "type": "Attack", "rarity": "Basic", "description": "Deal 6 damage."}
+    shown = play.render.deck([{**strike, "index": 0}, {**strike, "index": 1}, {**strike, "cost": 0}]).plain
+    assert shown.count("Strike") == 2 and "Strike ×2" in shown
+
+
+def test_small_windows_leave_power_texts_to_the_explanations():
+    async def script(app, pilot):
+        app.state = app.engine.send("enter_room", type="combat", encounter="DECIMILLIPEDE_ELITE")
+        app.show_state()
+        text = app.state["enemies"][0]["powers"][0]["description"]
+        assert text not in app.query_one("#scene").content.text.plain
+        await pilot.press("h")
+        assert text.replace("\n", " ") in str(app.screen.body)
+        await pilot.resize_terminal(82, 24)  # with the explanations open
+        await pilot.press("escape")
+        await pilot.resize_terminal(130, 45)
+        await pilot.pause()
+        assert text.split("\n")[0] in app.query_one("#scene").content.text.plain
+
+    drive(PlayApp("Ironclad", "ui", log=False), script, size=(80, 24))
 
 
 def test_chinese_text_fills_the_line():

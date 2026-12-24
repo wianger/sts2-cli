@@ -609,6 +609,8 @@ public partial class RunSimulator
         {
             ["victory"] = isVictory,
             ["score"] = ScoreUtility.CalculateScore(_runState, isVictory),
+            ["ascension"] = _runState.AscensionLevel,
+            ["seed"] = _runState.Rng.StringSeed,
             ["player"] = player,
         });
     }

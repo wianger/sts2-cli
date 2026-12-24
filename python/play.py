@@ -173,8 +173,11 @@ def prompt_for(state: dict) -> str:
     decision = state["decision"]
     if decision == "card_select":
         low, high = state["min_select"], state["max_select"]
+        prompt = state["prompt"] or t("Choose cards", "选择卡牌")
+        if low == high == 1:
+            return prompt
         count = str(low) if low == high else f"{low}–{high}"
-        return f"{state['prompt'] or t('Choose cards', '选择卡牌')}  ({t(f'choose {count}', f'选择{count}张')})"
+        return f"{prompt}  ({t(f'choose {count}', f'选择{count}张')})"
     return {
         "map_select": t("Choose a path", "选择路线"),
         "combat_play": t("Play a card", "出牌"),
@@ -404,8 +407,8 @@ class PlayApp(App):
         if error.get("error_code") == "combat_turn_timeout":
             text = t("Combat stalled. Stopping without recording a defeat; see the game log for details.",
                      "战斗卡住了，本次运行已停止，未判定为死亡；详情请查看游戏日志。")
-        self.auto = False
-        self.show_scene(rich((text, "red")))
+        self.auto, self.state = False, None
+        self.set_scene(rich((text, "red")))
         self.ask("", self.end_choices())
 
     def end_choices(self) -> list[Choice]:
@@ -437,12 +440,8 @@ class PlayApp(App):
 
     def show_state(self) -> None:
         state = self.state
-        self.query_one("#status", Static).update(render.status(state))
+        self.show_scene()
         self.query_one("#side", Static).update(Hanging(render.side(state)))
-        scene = render.scene(state)
-        if state["decision"] == "map_select":
-            scene = render.game_map(self.map_data, {(n["col"], n["row"]): i for i, n in enumerate(state["choices"])})
-        self.show_scene(scene)
         box = self.query_one("#scene-box")
         box.scroll_home(animate=False)
         if state["decision"] == "map_select":  # the map is taller than the box; show the next nodes
@@ -458,7 +457,24 @@ class PlayApp(App):
         else:
             self.ask(prompt_for(state), choices_for(state))
 
-    def show_scene(self, scene: Text) -> None:
+    def show_scene(self) -> None:
+        """The parts that depend on the size of the window."""
+        state = self.state
+        self.query_one("#status", Static).update(render.status(state, self.size.width - 2))
+        if state["decision"] == "map_select":
+            choices = {(n["col"], n["row"]): i for i, n in enumerate(state["choices"])}
+            self.set_scene(render.game_map(self.map_data, choices))
+        else:
+            self.set_scene(render.scene(state, compact=self.size.height < 30))
+
+    def on_resize(self) -> None:
+        def update() -> None:
+            if self.state and len(self.screen_stack) == 1:
+                self.show_scene()
+
+        self.call_later(update)  # the app takes over the new size after this event
+
+    def set_scene(self, scene: Text) -> None:
         """Without a scene, the list of choices gets the whole height."""
         self.query_one("#main").remove_class("menu")
         self.query_one("#scene", Static).update(Hanging(scene))
@@ -659,7 +675,7 @@ class PlayApp(App):
             " (as it was before entering this room)", "（进度为进入本房间之前）")
         self.ask(t("Quit", "退出"), [
             Choice(t("Save and quit", "存档并退出") + note, key="y", call=self.save_and_quit),
-            Choice(term("main_menu_ui", "ABANDON_RUN"), key="a", call=self.abandon),
+            Choice(term("main_menu_ui", "ABANDON_RUN"), key="a", call=self.ask_abandon),
             Choice(t("Keep playing", "继续游戏"), key="c", call=self.show_state)], back=self.show_state)
 
     def save_and_quit(self) -> None:
@@ -667,6 +683,12 @@ class PlayApp(App):
         if self.query_engine("write_continue_save", path=path):
             self.saved_to = path
             self.exit()
+
+    def ask_abandon(self) -> None:
+        question = "  ".join(term("main_menu_ui", f"ABANDON_RUN_CONFIRMATION.{part}") for part in ("header", "body"))
+        self.ask(question, [Choice(t("Keep playing", "继续游戏"), key="c", call=self.show_state),
+                            Choice(term("main_menu_ui", "ABANDON_RUN"), key="y", call=self.abandon)],
+                 back=self.show_state)
 
     def abandon(self) -> None:
         self.delete_save()
