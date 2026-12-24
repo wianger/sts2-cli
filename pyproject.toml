@@ -1,0 +1,24 @@
+[project]
+name = "sts2-cli"
+version = "0.2.0"
+description = "Slay the Spire 2 in the terminal, on the real game engine"
+requires-python = ">=3.9"
+dependencies = ["textual>=8,<9"]
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-xdist>=3", "ruff>=0.15"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = ["slow: plays a complete run"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM"]
+ignore = ["SIM115"]  # log files stay open as long as the engine runs

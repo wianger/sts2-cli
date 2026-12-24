@@ -1,5 +1,4 @@
 """Tests for language support."""
-import pytest
 
 
 class TestLanguage:

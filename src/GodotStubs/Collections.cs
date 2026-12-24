@@ -5,6 +5,7 @@ public class Array<T> : List<T>
 {
     public Array() { }
     public Array(IEnumerable<T> items) : base(items) { }
+    public new IEnumerator<T> GetEnumerator() => base.GetEnumerator(); // the engine binds to IEnumerator<T>
 }
 
 // Godot Dictionary

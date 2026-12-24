@@ -1,46 +1,24 @@
 """Pytest fixtures: Game process wrapper for unit tests."""
 
-import json
-import os
-import shutil
-import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 
-DOTNET = os.path.expanduser("~/.dotnet-arm64/dotnet")
-if not os.path.isfile(DOTNET):
-    DOTNET = shutil.which("dotnet") or DOTNET
-PROJECT = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
-                       "src", "Sts2Headless", "Sts2Headless.csproj")
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "python"))
+
+from engine import Engine  # noqa: E402
 
 
 class Game:
-    """Wraps the headless C# process for testing."""
+    """Drives one engine process."""
 
     def __init__(self):
-        env = os.environ.copy()
-        # Match the interactive launcher's default: resolve dependencies from lib,
-        # never silently borrow missing assemblies from the Steam installation.
-        env["STS2_GAME_DIR"] = os.path.join(os.path.dirname(os.path.dirname(PROJECT)), "..", "lib")
-        self.proc = subprocess.Popen(
-            [DOTNET, "run", "--no-build", "--project", PROJECT],
-            stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-            text=True, bufsize=1, env=env,
-        )
-        ready = self._read()
-        assert ready.get("type") == "ready", f"Expected ready, got: {ready}"
-
-    def _read(self):
-        while True:
-            line = self.proc.stdout.readline().strip()
-            if not line:
-                raise RuntimeError("EOF from game process")
-            if line.startswith("{"):
-                return json.loads(line)
+        self.engine = Engine()
 
     def send(self, cmd):
-        self.proc.stdin.write(json.dumps(cmd) + "\n")
-        self.proc.stdin.flush()
-        return self._read()
+        return self.engine.send(**cmd)
 
     def start(self, character="Ironclad", seed="test", ascension=0, lang="en"):
         return self.send({"cmd": "start_run", "character": character,
@@ -67,16 +45,7 @@ class Game:
         return self.send({"cmd": "set_draw_order", "cards": cards})
 
     def close(self):
-        try:
-            self.proc.stdin.write('{"cmd":"quit"}\n')
-            self.proc.stdin.flush()
-        except Exception:
-            pass
-        try:
-            self.proc.terminate()
-            self.proc.wait(timeout=5)
-        except Exception:
-            self.proc.kill()
+        self.engine.close()
 
     # --- Auto-play helpers ---
 
@@ -116,13 +85,15 @@ class Game:
                 state = self.act("skip_card_reward")
             elif dec == "bundle_select":
                 state = self.act("select_bundle", bundle_index=0)
+            elif dec == "potion_reward":
+                state = self.act("skip_potion_reward")
             elif dec == "card_select":
                 if state.get("min_select", 0) == 0:
                     state = self.act("skip_select")
                 else:
                     state = self.act("select_cards", indices="0")
             else:
-                state = self.act("proceed")
+                raise AssertionError(f"Unexpected state after Neow: {state}")
         return state
 
 

@@ -8,8 +8,11 @@ public class CanvasItem : Node
     public bool Visible { get; set; } = true;
     public virtual void Show() => Visible = true;
     public virtual void Hide() => Visible = false;
+    public void SetVisible(bool visible) => Visible = visible;
+    public void SetSelfModulate(Color color) => SelfModulate = color;
+    public void MoveToFront() { }
+    public Material? Material { get; set; }
     public bool IsVisibleInTree() => Visible;
-    public Tween CreateTween() => new Tween();
     public Rect2 GetViewportRect() => new Rect2(Vector2.Zero, new Vector2(1920, 1080));
 }
 
@@ -42,17 +45,16 @@ public class Control : CanvasItem
     public MouseFilterEnum MouseFilter { get; set; }
     public string TooltipText { get; set; } = "";
 
-    public Rect2 GetViewportRect() => new Rect2(0, 0, 1920, 1080);
+    public NodePath FocusNeighborLeft { get; set; } = new();
+    public NodePath FocusNeighborRight { get; set; } = new();
+    public NodePath FocusNeighborTop { get; set; } = new();
+    public NodePath FocusNeighborBottom { get; set; } = new();
+    public void SetFocusMode(FocusModeEnum mode) { }
+    public void SetAnchorsPreset(LayoutPreset preset, bool keepOffsets = false) { }
     public void GrabFocus() { }
-    public void ReleaseFocus() { }
     public bool HasFocus() => false;
-    public Viewport? GetViewport() => null;
 
     public virtual void _GuiInput(InputEvent @event) { }
-
-    public void Connect(StringName signal, Callable callable) { }
-    public void Disconnect(StringName signal, Callable callable) { }
-    public void EmitSignal(StringName signal, params Variant[] args) { }
 }
 
 // Node2D
@@ -75,6 +77,7 @@ public class Node2D : CanvasItem
 public class Resource : GodotObject
 {
     public string ResourcePath { get; set; } = "";
+    public Resource Duplicate(bool subresources = false) => this;
     public class MethodName { }
     public class PropertyName { }
     public class SignalName { }
@@ -105,7 +108,6 @@ public class ShaderMaterial : Material
     public void SetShaderParameter(StringName param, Variant value) { }
     public Variant GetShaderParameter(StringName param) => default;
 }
-public class Shader : Resource { }
 
 // Curve
 public class Curve : Resource
@@ -119,7 +121,7 @@ public class Tween : GodotObject
     public enum EaseType { In, Out, InOut, OutIn }
     public enum TransitionType { Linear, Sine, Quint, Quart, Quad, Expo, Elastic, Cubic, Circ, Bounce, Back, Spring }
 
-    public new class SignalName : GodotObject.SignalName
+    public class SignalName
     {
         public static readonly StringName Finished = "finished";
     }
@@ -138,15 +140,10 @@ public class Tween : GodotObject
     public Tween Chain() => this;
     public bool CustomStep(double delta) { Finished?.Invoke(); return true; }
     public void Play() { Finished?.Invoke(); }
-    public void Stop() { }
     public void Pause() { }
     public void Kill() { }
     public bool IsRunning() => false;
     public bool IsValid() => true;
-    public Tween BindNode(Node node) => this;
-    public Tween SetSpeedScale(float scale) => this;
-    public Tween SetProcessMode(ProcessModeEnum mode) => this;
-    public enum ProcessModeEnum { Physics, Idle, Always }
 }
 
 public class PropertyTweener
@@ -167,7 +164,6 @@ public class MethodTweener
 {
     public MethodTweener SetEase(Tween.EaseType ease) => this;
     public MethodTweener SetTrans(Tween.TransitionType trans) => this;
-    public MethodTweener SetDelay(double delay) => this;
 }
 
 public class IntervalTweener { }
@@ -178,6 +174,8 @@ public class TextureRect : Control
     public new class MethodName : Control.MethodName { }
     public new class PropertyName : Control.PropertyName { }
     public new class SignalName : Control.SignalName { }
+    public enum ExpandModeEnum { KeepSize, IgnoreSize }
+    public ExpandModeEnum ExpandMode { get; set; }
     public Texture2D? Texture { get; set; }
 }
 
@@ -187,22 +185,16 @@ public class ColorRect : Control
 }
 
 public class Panel : Control { }
-public class PanelContainer : Control { }
 
 public class Container : Control { }
-public class BoxContainer : Container { }
-public class VBoxContainer : BoxContainer { }
-public class HBoxContainer : BoxContainer { }
+public class VBoxContainer : Container { }
+public class HBoxContainer : Container { }
 public class FlowContainer : Container { }
-public class HFlowContainer : FlowContainer { }
 public class GridContainer : Container
 {
     public int Columns { get; set; }
 }
 public class MarginContainer : Container { }
-public class CenterContainer : Container { }
-public class ScrollContainer : Container { }
-public class SubViewportContainer : Container { }
 public class SubViewport : Viewport { }
 
 public class Label : Control
@@ -213,17 +205,10 @@ public class Label : Control
 public class RichTextLabel : Control
 {
     public string Text { get; set; } = "";
-    public void Clear() { Text = ""; }
-    public void AppendText(string text) { Text += text; }
-    public void AddText(string text) { Text += text; }
 }
 
 public class Button : Control
 {
-    public new class SignalName : Control.SignalName
-    {
-        public static readonly StringName Pressed = "Pressed";
-    }
     public string Text { get; set; } = "";
     public event Action? Pressed;
 }
@@ -234,16 +219,6 @@ public class BaseButton : Control
     {
         public static readonly StringName Pressed = "Pressed";
     }
-}
-
-public class CheckBox : Button { }
-public class CheckButton : Button { }
-
-public class OptionButton : Button
-{
-    public int Selected { get; set; }
-    public void AddItem(string label, int id = -1) { }
-    public void Select(int idx) { Selected = idx; }
 }
 
 public class LineEdit : Control
@@ -261,31 +236,6 @@ public class TextEdit : Control
 {
     public string Text { get; set; } = "";
 }
-
-public class SpinBox : Control
-{
-    public double Value { get; set; }
-}
-
-public class Slider : Control
-{
-    public double Value { get; set; }
-}
-public class HSlider : Slider { }
-public class VSlider : Slider { }
-
-public class ScrollBar : Control
-{
-    public double Value { get; set; }
-}
-public class HScrollBar : ScrollBar { }
-public class VScrollBar : ScrollBar { }
-
-public class Separator : Control { }
-public class HSeparator : Separator { }
-public class VSeparator : Separator { }
-
-public class TabContainer : Container { }
 
 // Timer
 public class Timer : Node
@@ -350,7 +300,6 @@ public class DirAccess : GodotObject, IDisposable
     public static bool DirExistsAbsolute(string path) => Directory.Exists(path);
     public static Error MakeDirAbsolute(string path) { try { Directory.CreateDirectory(path); return Error.Ok; } catch { return Error.Failed; } }
     public static Error MakeDirRecursiveAbsolute(string path) { try { Directory.CreateDirectory(path); return Error.Ok; } catch { return Error.Failed; } }
-    public Error MakeDirRecursive(string path) { try { Directory.CreateDirectory(Path.Combine(_path, path)); return Error.Ok; } catch { return Error.Failed; } }
     public static DirAccess? Open(string path) => Directory.Exists(path) ? new DirAccess(path) : null;
     private readonly string _path;
     private DirAccess(string path) { _path = path; }
@@ -363,12 +312,7 @@ public class DirAccess : GodotObject, IDisposable
 // Animation
 public class AnimationPlayer : Node
 {
-    public new class SignalName : Node.SignalName
-    {
-        public static readonly StringName AnimationFinished = "AnimationFinished";
-    }
     public void Play(StringName name = default, double customBlend = -1, float customSpeed = 1f, bool fromEnd = false) { }
-    public void Stop(bool keepState = false) { }
 }
 
 // Particles
@@ -431,6 +375,4 @@ public class ResourceFormatLoader : GodotObject
 public class Image : Resource
 {
     public enum Format { Rgba8 }
-    public static Image CreateEmpty(int width, int height, bool useMipmaps, Format format) => new();
-    public void SetPixel(int x, int y, Color color) { }
 }

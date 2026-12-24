@@ -23,8 +23,6 @@ public struct Vector2
     }
     public float DistanceTo(Vector2 other) => (this - other).Length();
     public Vector2 Lerp(Vector2 to, float weight) => new(X + (to.X - X) * weight, Y + (to.Y - Y) * weight);
-    public float Dot(Vector2 other) => X * other.X + Y * other.Y;
-    public Vector2 Abs() => new(MathF.Abs(X), MathF.Abs(Y));
     public Vector2 Clamp(Vector2 min, Vector2 max) => new(Math.Clamp(X, min.X, max.X), Math.Clamp(Y, min.Y, max.Y));
 
     public static Vector2 operator +(Vector2 a, Vector2 b) => new(a.X + b.X, a.Y + b.Y);
@@ -48,7 +46,18 @@ public struct Vector2I
     public int X;
     public int Y;
     public Vector2I(int x, int y) { X = x; Y = y; }
-    public static Vector2I Zero { get; } = new(0, 0);
+    public static Vector2I One { get; } = new(1, 1);
+    public static Vector2I operator +(Vector2I a, Vector2I b) => new(a.X+b.X, a.Y+b.Y);
+    public static Vector2I operator -(Vector2I a, Vector2I b) => new(a.X-b.X, a.Y-b.Y);
+    public static Vector2I operator *(Vector2I a, int b) => new(a.X*b, a.Y*b);
+    public static Vector2I operator /(Vector2I a, int b) => new(a.X/b, a.Y/b);
+    public static bool operator ==(Vector2I a, Vector2I b) => a.X==b.X && a.Y==b.Y;
+    public static bool operator !=(Vector2I a, Vector2I b) => !(a==b);
+    public static bool operator >=(Vector2I a, Vector2I b) => a.X>b.X || (a.X==b.X && a.Y>=b.Y);
+    public static bool operator <=(Vector2I a, Vector2I b) => b>=a;
+    public static explicit operator Vector2I(Vector2 v) => new((int)v.X, (int)v.Y);
+    public override bool Equals(object? o) => o is Vector2I v && v==this;
+    public override int GetHashCode() => HashCode.Combine(X, Y);
     public static implicit operator Vector2(Vector2I v) => new(v.X, v.Y);
 }
 
@@ -61,10 +70,10 @@ public struct Vector3
 
 public struct Color
 {
-    public float R, G, B, A;
     public static Color White { get; } = new(1, 1, 1, 1);
     public static Color Black { get; } = new(0, 0, 0, 1);
     public static Color Transparent { get; } = new(0, 0, 0, 0);
+    public float R, G, B, A;
 
     public Color(float r, float g, float b, float a = 1f) { R = r; G = g; B = b; A = a; }
     public Color(string htmlColor) { R = 1; G = 1; B = 1; A = 1; }
@@ -90,10 +99,6 @@ public struct Rect2
     private Vector2 _size;
     public Vector2 Position { get => _position; set => _position = value; }
     public Vector2 Size { get => _size; set => _size = value; }
-    public float X { get => _position.X; set => _position = new Vector2(value, _position.Y); }
-    public float Y { get => _position.Y; set => _position = new Vector2(_position.X, value); }
-    public float W { get => _size.X; set => _size = new Vector2(value, _size.Y); }
-    public float H { get => _size.Y; set => _size = new Vector2(_size.X, value); }
 
     public Rect2(float x, float y, float w, float h)
     {
@@ -106,8 +111,6 @@ public struct Rect2
 public struct Transform2D
 {
     public Vector2 X, Y, Origin;
-    public static Transform2D Identity { get; } = new();
-    public Transform2D SampleBakedWithRotation() => this;
 }
 
 public static class Mathf
@@ -116,15 +119,15 @@ public static class Mathf
     public const float Tau = MathF.Tau;
     public const float Inf = float.PositiveInfinity;
     public const float Epsilon = 1e-6f;
+    public static float Log(float s) => MathF.Log(s);
+    public static float Atan2(float y, float x) => MathF.Atan2(y, x);
 
     public static float Sin(float s) => MathF.Sin(s);
     public static float Cos(float s) => MathF.Cos(s);
-    public static float Tan(float s) => MathF.Tan(s);
     public static float Sqrt(float s) => MathF.Sqrt(s);
     public static float Pow(float @base, float exp) => MathF.Pow(@base, exp);
     public static float Abs(float s) => MathF.Abs(s);
     public static float Floor(float s) => MathF.Floor(s);
-    public static float Ceil(float s) => MathF.Ceiling(s);
     public static float Round(float s) => MathF.Round(s);
     public static int FloorToInt(float s) => (int)MathF.Floor(s);
     public static int CeilToInt(float s) => (int)MathF.Ceiling(s);
@@ -147,5 +150,4 @@ public static class Mathf
         return ostart + (ostop - ostart) * ((value - istart) / (istop - istart));
     }
     public static bool IsEqualApprox(float a, float b) => MathF.Abs(a - b) < Epsilon;
-    public static float Snapped(float value, float step) => step != 0 ? MathF.Round(value / step) * step : value;
 }

@@ -1,11 +1,10 @@
 """Checks for update data integrity and honest batch completion reporting."""
 import hashlib
 import importlib.util
-from pathlib import Path
 import struct
+import subprocess
 import sys
-import io
-import json
+from pathlib import Path
 
 import pytest
 
@@ -62,28 +61,36 @@ def test_batch_exit_requires_game_over(monkeypatch, result, expected):
 def test_batch_timeout_stops_without_retrying_or_counting_completion(monkeypatch):
     monkeypatch.syspath_prepend(str(ROOT / 'python'))
     runner = load_module('play_full_run_timeout', ROOT / 'python/play_full_run.py')
-    responses = [
-        {'type': 'ready'},
-        {'type': 'decision', 'decision': 'combat_play', 'round': 2,
-         'player': {'hp': 57}, 'hand': [], 'energy': 0, 'enemies': [{'hp': 72}]},
-        {'type': 'error', 'error_code': 'combat_turn_timeout', 'message': 'Turn stalled',
-         'player': {'hp': 52}},
-    ]
-    sent = io.StringIO()
+    sent = []
 
-    class Process:
-        stdin = sent
-        stdout = io.StringIO(''.join(json.dumps(r) + '\n' for r in responses))
-
-        def terminate(self):
+    class StalledEngine:
+        def __init__(self, *args, **kwargs):
             pass
 
-        def wait(self, **kwargs):
-            pass
+        def send(self, cmd, **fields):
+            sent.append(cmd)
+            return {'type': 'decision', 'decision': 'combat_play', 'player': {'hp': 57}, 'hand': []}
 
-    monkeypatch.setattr(runner.subprocess, 'Popen', lambda *args, **kwargs: Process())
-    result = runner.play_run('timeout', verbose=False, log=False)
+        def act(self, action, **args):
+            sent.append(action)
+            return {'type': 'error', 'error_code': 'combat_turn_timeout', 'message': 'Turn stalled'}
+
+        def close(self):
+            sent.append('close')
+
+    monkeypatch.setattr(runner, 'Engine', StalledEngine)
+    result = runner.play_run('timeout', log=False)
     assert not result.get('completed')
     assert result['error'] == 'Turn stalled'
-    commands = [json.loads(line) for line in sent.getvalue().splitlines()]
-    assert [cmd.get('action', cmd['cmd']) for cmd in commands] == ['start_run', 'end_turn', 'quit']
+    assert sent == ['start_run', 'end_turn', 'close']
+
+
+def test_setup_repairs_missing_module_dependency(monkeypatch):
+    monkeypatch.syspath_prepend(str(ROOT / 'python'))
+    import engine
+    isfile, calls = engine.os.path.isfile, []
+    monkeypatch.setattr(engine.os.path, 'isfile', lambda path: not path.endswith('Sentry.Godot.dll') and isfile(path))
+    monkeypatch.setattr(engine.subprocess, 'run',
+                        lambda args, **kwargs: calls.append(args) or subprocess.CompletedProcess(args, 0))
+    engine.ensure_setup()
+    assert calls[0] == ['bash', str(ROOT / 'setup.sh')]

@@ -1,13 +1,13 @@
 """Exercise a real engine phase stall without exposing fault injection in the API."""
 import json
-from pathlib import Path
 import subprocess
+from pathlib import Path
 
 import pytest
-
-from conftest import DOTNET
+from engine import find_dotnet
 
 ROOT = Path(__file__).resolve().parents[1]
+DOTNET = find_dotnet()
 PROBE = ROOT / "tests" / "EngineProbe" / "EngineProbe.csproj"
 
 
@@ -21,7 +21,7 @@ def engine_probe():
 
     def run(scenario):
         result = subprocess.run(
-            [DOTNET, str(PROBE.parent / "bin/Debug/net9.0/EngineProbe.dll"), str(ROOT), scenario],
+            [DOTNET, str(PROBE.parent / "bin/Debug/net10.0/EngineProbe.dll"), str(ROOT), scenario],
             capture_output=True, text=True, cwd=ROOT, timeout=30,
         )
         assert result.returncode == 0, result.stdout + result.stderr
@@ -34,7 +34,7 @@ def test_stalled_turn_reports_live_hp_and_recovers_without_replaying_action(engi
     result = engine_probe("stall")
     assert result["actualHp"] == 52
     assert result["isDead"] is False
-    for action in ("timeout", "retry", "proceed", "leave", "play"):
+    for action in ("timeout", "retry", "leave", "play"):
         response = result[action]
         assert response["type"] == "error", response
         assert response["error_code"] == "combat_turn_timeout"

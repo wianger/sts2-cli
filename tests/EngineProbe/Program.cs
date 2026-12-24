@@ -11,7 +11,7 @@ internal static class Program
     public static void Main(string[] args)
     {
         var root = Path.GetFullPath(args[0]);
-        var engineBin = Path.Combine(root, "src", "Sts2Headless", "bin", "Debug", "net9.0");
+        var engineBin = Path.Combine(root, "src", "Sts2Headless", "bin", "Debug", "net10.0");
         AppContext.SetData("APP_CONTEXT_BASE_DIRECTORY", engineBin + Path.DirectorySeparatorChar);
         AssemblyLoadContext.Default.Resolving += (_, name) =>
         {
@@ -35,7 +35,6 @@ internal static class Program
             Command(new { cmd = "action", action, args = arguments ?? new { } });
 
         Command(new { cmd = "start_run", character = "Ironclad", seed = "mawler-b" });
-        Action("leave_room");
         Command(new { cmd = "set_player", hp = args[1] == "death" ? 1 : 65, max_hp = 80,
             relics = Array.Empty<string>(), potions = new[] { "ENERGY_POTION" },
             deck = Enumerable.Repeat("STONE_ARMOR", 5).Concat(Enumerable.Repeat("DEFEND_IRONCLAD", 5)).ToArray() });
@@ -63,7 +62,6 @@ internal static class Program
 
         var timeout = Action("end_turn");
         var retry = Action("end_turn");
-        var proceed = Action("proceed");
         var leave = Action("leave_room");
         var play = Action("play_card", new { card_index = 0 });
 
@@ -83,7 +81,7 @@ internal static class Program
             Thread.Sleep(5);
         var recovered = Action("end_turn");
         var nextTurn = Action("end_turn");
-        Console.WriteLine(JsonSerializer.Serialize(new { timeout, retry, proceed, leave, play,
+        Console.WriteLine(JsonSerializer.Serialize(new { timeout, retry, leave, play,
             actualHp, isDead, recovered, nextTurn }));
     }
 

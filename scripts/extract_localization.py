@@ -3,8 +3,8 @@
 import argparse
 import hashlib
 import json
-from pathlib import Path
 import struct
+from pathlib import Path
 
 
 def extract(pck: Path, root: Path) -> int:

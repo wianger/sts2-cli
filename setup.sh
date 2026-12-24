@@ -3,7 +3,7 @@
 #
 # Prerequisites:
 #   - Slay the Spire 2 installed via Steam
-#   - .NET 9+ SDK (ARM64 for Apple Silicon, x64 for Intel/Linux)
+#   - .NET 10 SDK (ARM64 for Apple Silicon, x64 for Intel/Linux)
 #
 # Usage:
 #   ./setup.sh                    # Auto-detect Steam path
@@ -37,6 +37,15 @@ if [ -z "$GAME_DIR" ]; then
             if [ ! -d "$GAME_DIR" ]; then
                 GAME_DIR="$HOME/.local/share/Steam/steamapps/common/Slay the Spire 2"
             fi
+            # WSL: look for the Windows installation
+            if [ ! -d "$GAME_DIR" ] && grep -qi microsoft /proc/version; then
+                for steam in /mnt/[c-g]/{"Program Files (x86)/Steam","Program Files/Steam",SteamLibrary,Games/Steam,Steam}; do
+                    if [ -d "$steam/steamapps/common/Slay the Spire 2" ]; then
+                        GAME_DIR="$steam/steamapps/common/Slay the Spire 2"
+                        break
+                    fi
+                done
+            fi
             ;;
         MINGW*|MSYS*|CYGWIN*)
             GAME_DIR="C:/Program Files (x86)/Steam/steamapps/common/Slay the Spire 2"
@@ -67,9 +76,6 @@ DLLS=(
     "Sentry.dll"
     "Sentry.Godot.dll"
     "Steamworks.NET.dll"
-    "MonoMod.Backports.dll"
-    "MonoMod.ILHelpers.dll"
-    "0Harmony.dll"
     "System.IO.Hashing.dll"
 )
 
@@ -112,6 +118,8 @@ fi
 DOTNET=""
 if [ -x "$HOME/.dotnet-arm64/dotnet" ]; then
     DOTNET="$HOME/.dotnet-arm64/dotnet"
+elif [ -x "$HOME/.dotnet/dotnet" ]; then
+    DOTNET="$HOME/.dotnet/dotnet"
 elif command -v dotnet &>/dev/null; then
     DOTNET="dotnet"
 fi
@@ -119,13 +127,20 @@ fi
 if [ -z "$DOTNET" ]; then
     echo ""
     echo "❌ .NET SDK not found."
-    echo "   Install .NET 9+ from https://dotnet.microsoft.com/download"
+    echo "   Install .NET 10 from https://dotnet.microsoft.com/download"
     echo "   Or set DOTNET env var to your dotnet binary path."
     exit 1
 fi
 
 echo ""
-echo "🔧 .NET SDK: $DOTNET ($($DOTNET --version))"
+DOTNET_VERSION=$($DOTNET --version)
+# The runtime version matters too: Harmony only patches runtimes it knows.
+if [ "${DOTNET_VERSION%%.*}" -lt 10 ] || ! $DOTNET --list-runtimes | grep -q "^Microsoft.NETCore.App 10\."; then
+    echo "❌ .NET 10 is required (found SDK $DOTNET_VERSION)."
+    echo "   Install the .NET 10 SDK from https://dotnet.microsoft.com/download"
+    exit 1
+fi
+echo "🔧 .NET SDK: $DOTNET ($DOTNET_VERSION)"
 
 # ── IL Patch sts2.dll ──
 
@@ -138,7 +153,7 @@ cat > "$PATCH_DIR/Patcher.csproj" << 'PROJ'
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net9.0</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Mono.Cecil" Version="0.11.6" />
@@ -159,7 +174,7 @@ var resolver = new DefaultAssemblyResolver();
 var libDir = Path.GetDirectoryName(dllPath)!;
 resolver.AddSearchDirectory(libDir);
 // Also search for GodotSharp.dll in the GodotStubs output (fallback)
-var stubsDir = Path.Combine(Path.GetDirectoryName(libDir)!, "src", "GodotStubs", "bin", "Debug", "net9.0");
+var stubsDir = Path.Combine(Path.GetDirectoryName(libDir)!, "src", "GodotStubs", "bin", "Debug", "net10.0");
 if (Directory.Exists(stubsDir)) resolver.AddSearchDirectory(stubsDir);
 var module = ModuleDefinition.ReadModule(dllPath, new ReaderParameters {
     AssemblyResolver = resolver,
@@ -235,7 +250,12 @@ rm -rf "$PATCH_DIR"
 
 echo ""
 echo "🏗️ Building..."
-$DOTNET build src/Sts2Headless/Sts2Headless.csproj 2>&1 | tail -5
+if ! BUILD_LOG=$($DOTNET build src/Sts2Headless/Sts2Headless.csproj 2>&1); then
+    echo "$BUILD_LOG" | grep -E "error|Error" | sort -u
+    echo "❌ Build failed. A game update may have changed the engine API."
+    exit 1
+fi
+echo "$BUILD_LOG" | tail -5
 
 echo ""
 echo "✅ Setup complete!"

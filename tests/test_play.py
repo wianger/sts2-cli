@@ -1,94 +1,180 @@
-"""Tests for CLI play helpers."""
-
+"""The terminal UI, driven through Textual's headless mode against the real engine."""
 from __future__ import annotations
 
-import importlib.util
-import pathlib
-import sys
+import asyncio
 import os
-import subprocess
-import io
-import json
 
 import pytest
 
+pytest.importorskip("textual")
 
-ROOT = pathlib.Path(__file__).resolve().parents[1]
-PLAY_PATH = ROOT / "python" / "play.py"
-
-sys.path.insert(0, str(ROOT / "python"))
-spec = importlib.util.spec_from_file_location("play_module_for_tests", PLAY_PATH)
-play = importlib.util.module_from_spec(spec)
-assert spec and spec.loader
-spec.loader.exec_module(play)
+import engine
+import play
+from play import InfoScreen, PlayApp
 
 
-def test_quit_save_defaults_to_save_dir(monkeypatch):
-    monkeypatch.setattr("builtins.input", lambda prompt="": "y")
-
-    path = play._quit_with_save(None, "Ironclad", "seed123")
-
-    assert path is not None
-    assert path.startswith(play.SAVE_DIR)
-    assert path.endswith(".save")
+@pytest.fixture(autouse=True)
+def isolated(monkeypatch, tmp_path):
+    monkeypatch.setattr(play, "SAVE_DIR", str(tmp_path / "saves"))
+    engine.set_lang("en")
+    yield
+    engine.set_lang("zh")
 
 
-@pytest.mark.parametrize("character", ["Ironclad", "Silent", "Defect", "Regent", "Necrobinder"])
-def test_interactive_launcher_without_steam_fallback(character):
-    """Exercise the actual user entry point, including its default DLL search path."""
-    env = os.environ.copy()
-    env.pop("STS2_GAME_DIR", None)
-    result = subprocess.run(
-        [sys.executable, str(PLAY_PATH), "--character", character,
-         "--seed", "cli_5005", "--lang", "en", "--no-log"],
-        input="quit\nn\n", capture_output=True, text=True,
-        cwd=ROOT, env=env, timeout=30,
-    )
-    assert result.returncode == 0, result.stdout + result.stderr
-    assert "Neow" in result.stdout, result.stdout + result.stderr
-    assert "TypeInitializationException" not in result.stdout
+async def settle(app, pilot):
+    """Wait until the engine has answered."""
+    for _ in range(3000):
+        await pilot.pause(0.01)
+        if not app.busy:
+            return
+    raise AssertionError("The engine did not answer")
 
 
-def test_setup_repairs_missing_module_dependency(monkeypatch):
-    isfile = os.path.isfile
-    dependency = os.path.join(play.LIB_DIR, "Sentry.Godot.dll")
-    monkeypatch.setattr(os.path, "isfile", lambda path: False if path == dependency else isfile(path))
-    monkeypatch.setattr(play, "_find_game_dir", lambda: "/test/steam/data")
-    calls = []
-    monkeypatch.setattr(play.subprocess, "run", lambda args, **kwargs: calls.append((args, kwargs)))
-    monkeypatch.delenv("STS2_GAME_DIR", raising=False)
-    play.ensure_setup()
-    assert calls == [(["bash", os.path.join(play.ROOT, "setup.sh"), "/test/steam/data"],
-                      {"cwd": play.ROOT, "check": True})]
+def drive(app, script, size=(130, 45)):
+    async def main():
+        async with app.run_test(size=size) as pilot:
+            await settle(app, pilot)
+            await script(app, pilot)
+
+    asyncio.run(main())
 
 
-def test_interactive_timeout_stops_without_proceeding_or_declaring_death(monkeypatch, capsys):
-    responses = [
-        {"type": "ready"},
-        {"type": "decision", "decision": "combat_play", "round": 2,
-         "player": {"hp": 57}, "hand": [], "energy": 0, "enemies": []},
-        {"type": "error", "error_code": "combat_turn_timeout", "message": "Turn stalled",
-         "player": {"hp": 52}},
-        {"type": "quit_result"},
-    ]
-    sent = io.StringIO()
+async def reach(app, pilot, decision):
+    """Let the agent play until a decision shows up."""
+    for _ in range(300):
+        if app.state["decision"] == decision:
+            return
+        action, args = play.next_action(app.state, app.rng)
+        app.act(action, **args)
+        await settle(app, pilot)
+    raise AssertionError(f"No {decision}")
 
-    class Process:
-        stdin = sent
-        stdout = io.StringIO("".join(json.dumps(r) + "\n" for r in responses))
 
-        def terminate(self):
-            pass
+def prompt(app):
+    return str(app.query_one("#prompt").render())
 
-        def wait(self, **kwargs):
-            pass
 
-    monkeypatch.setattr(play.subprocess, "Popen", lambda *args, **kwargs: Process())
-    monkeypatch.setattr(play, "LANG", "en")
-    monkeypatch.setattr(play, "show_combat", lambda state: None)
-    play.play(seed="timeout", auto=True, log=False)
+@pytest.mark.parametrize("character", engine.CHARACTERS)
+def test_menu_starts_a_run(character):
+    async def script(app, pilot):
+        await pilot.press(str(engine.CHARACTERS.index(character)))
+        await pilot.press("0")
+        await settle(app, pilot)
+        assert app.state["event_name"] == "Neow"
+        assert character.upper() in play.render.character_name(app.state["player"]["name"]).upper()
 
-    commands = [json.loads(line) for line in sent.getvalue().splitlines()]
-    assert [cmd.get("action", cmd["cmd"]) for cmd in commands] == ["start_run", "end_turn", "quit"]
-    output = capsys.readouterr().out
-    assert "Stopping without recording a defeat" in output
+    drive(PlayApp(seed="ui", log=False), script)
+
+
+def test_combat_with_the_keyboard():
+    async def script(app, pilot):
+        await reach(app, pilot, "combat_play")
+        energy = app.state["energy"]
+        card = next(c for c in app.state["hand"] if c["can_play"] and c["cost"] == 1)
+        await pilot.press(str(card["index"]))
+        if app.back:  # several enemies: a target is needed
+            assert prompt(app) == "Choose a target"
+            await pilot.press("escape")
+            assert prompt(app) == "Play a card"
+            await pilot.press(str(card["index"]), "0")
+        await settle(app, pilot)
+        assert app.state["energy"] == energy - 1
+
+        for key, text in (("p", "Draw Pile"), ("d", "Strike"), ("m", "Merchant"), ("i", "Relics")):
+            await pilot.press(key)
+            assert isinstance(app.screen, InfoScreen)
+            assert text in str(app.screen.body)
+            await pilot.press("escape")
+            assert not isinstance(app.screen, InfoScreen)
+
+        await pilot.press("e")
+        await settle(app, pilot)
+        assert app.state["round"] == 2
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+
+
+def test_choosing_several_cards():
+    async def script(app, pilot):
+        app.engine.send("enter_room", type="event", event="AMALGAMATOR")
+        app.act("choose_option", option_index=0)
+        await settle(app, pilot)
+        assert app.state["min_select"] == 2
+        await pilot.press("0", "c")  # not enough cards, so confirming does nothing
+        assert app.state["decision"] == "card_select"
+        await pilot.press("0", "1", "2", "3", "c")  # unselects 0; the maximum keeps 3 out
+        await settle(app, pilot)
+        assert app.state["decision"] == "map_select"
+        assert app.state["player"]["deck_size"] == 9
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+
+
+def test_crystal_sphere():
+    async def script(app, pilot):
+        app.engine.send("set_player", gold=500)
+        app.engine.send("enter_room", type="event", event="CRYSTAL_SPHERE")
+        app.act("choose_option", option_index=0)
+        await settle(app, pilot)
+        await pilot.press("t", "up", "enter")
+        await settle(app, pilot)
+        hidden = [(x, y) for y, row in enumerate(app.state["grid"]) for x, cell in enumerate(row) if cell == "hidden"]
+        assert app.state["divinations_left"] == 2
+        assert (5, 4) not in hidden and (5, 5) in hidden
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+
+
+def test_errors_keep_the_current_decision():
+    async def script(app, pilot):
+        await reach(app, pilot, "map_select")
+        before = app.state
+        app.act("select_map_node", col=0, row=99)
+        await settle(app, pilot)
+        assert app.state == before
+        assert [n.severity for n in app._notifications] == ["error"]
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+
+
+def test_save_quit_and_continue():
+    first = PlayApp("Silent", "ui", ascension=2, log=False)
+
+    async def save(app, pilot):
+        await reach(app, pilot, "map_select")
+        await pilot.press("q", "y")
+
+    drive(first, save)
+    assert os.path.dirname(first.saved_to) == play.SAVE_DIR
+    assert "Ascension 2" in play.list_saves()[0][1]
+
+    async def load(app, pilot):
+        await pilot.press("end", "enter")  # the last entry of the menu
+        await settle(app, pilot)
+        assert app.state == first.state
+
+    drive(PlayApp(log=False), load)
+
+
+def test_stalled_combat_is_not_a_defeat():
+    async def script(app, pilot):
+        app.receive({"type": "error", "error_code": "combat_turn_timeout", "message": "stalled"}, None, None, None)
+        assert "without recording a defeat" in str(app.query_one("#scene").render())
+        assert [c.key for c in app.choices] == ["n", "x"]
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+
+
+@pytest.mark.parametrize("size", [(130, 45), (70, 24)])
+@pytest.mark.parametrize("lang", ["en", "zh"])
+def test_auto_play_reaches_the_end(lang, size):
+    engine.set_lang(lang)
+
+    async def script(app, pilot):
+        for _ in range(4000):
+            if app.state["decision"] == "game_over":
+                return
+            await pilot.pause(0.01)
+        raise AssertionError("The run did not end")
+
+    drive(PlayApp("Ironclad", f"auto-{lang}", auto=True, log=False, delay=0.001), script, size)

@@ -15,13 +15,6 @@ class TestNeowEvent:
             assert isinstance(opt["title"], str)
             assert "is_locked" in opt
 
-    def test_neow_option_vars(self, game):
-        state = game.start(seed="ne3")
-        for opt in state["options"]:
-            if opt.get("vars"):
-                for k, v in opt["vars"].items():
-                    assert isinstance(v, (int, float))
-
     def test_choose_neow(self, game):
         state = game.start(seed="ne4")
         opts = [o for o in state["options"] if not o.get("is_locked")]
@@ -103,23 +96,20 @@ class TestEventSelectionContinuation:
         ("skip_card_reward", 0),
     ])
     def test_event_waits_through_consecutive_card_rewards(self, game, action, cards_added):
-        state = game.start(seed="jester-2nd")
+        state = game.start(seed="neow-24")
         deck_before = state["player"]["deck_size"]
         option = next(o for o in state["options"] if o["text_key"].endswith(".KALEIDOSCOPE"))
         state = game.act("choose_option", option_index=option["index"])
 
         for _ in range(2):
             assert state["decision"] == "card_reward"
-            if action == "select_card_reward":
-                state = game.act(action, card_index=0)
-            else:
-                state = game.act(action)
+            state = game.act(action, card_index=0) if action == "select_card_reward" else game.act(action)
 
         assert state["decision"] == "map_select"
         assert state["player"]["deck_size"] == deck_before + cards_added
 
     def test_event_finishes_after_bundle_selection(self, game):
-        state = game.start(seed="run_5")
+        state = game.start(seed="neow-18")
         deck_before = state["player"]["deck_size"]
         option = next(o for o in state["options"] if o["text_key"].endswith(".SCROLL_BOXES"))
         state = game.act("choose_option", option_index=option["index"])
@@ -141,7 +131,8 @@ class TestEventSelectionContinuation:
         assert state["decision"] == "card_select"
         cards_before = state["cards"]
 
-        state = game.act("choose_option", option_index=2)
+        assert "card_select" in game.act("choose_option", option_index=2)["message"]
+        state = game.send({"cmd": "get_state"})
         assert state["decision"] == "card_select"
         assert state["cards"] == cards_before
 

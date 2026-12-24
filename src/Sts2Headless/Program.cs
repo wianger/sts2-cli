@@ -1,4 +1,3 @@
-using System.Reflection;
 using System.Runtime.Loader;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -15,18 +14,10 @@ class Program
     };
 
     /// <summary>
-    /// Locate the directory containing sts2.dll: STS2_LIB env, walk up from BaseDirectory, then BaseDirectory/lib.
+    /// Locate the directory containing sts2.dll: walk up from BaseDirectory, then BaseDirectory/lib.
     /// </summary>
     private static string ResolveLibDirectory()
     {
-        var envLib = Environment.GetEnvironmentVariable("STS2_LIB");
-        if (!string.IsNullOrWhiteSpace(envLib))
-        {
-            var p = Path.GetFullPath(envLib.Trim());
-            if (Directory.Exists(p) && File.Exists(Path.Combine(p, "sts2.dll")))
-                return p;
-        }
-
         var dir = AppContext.BaseDirectory;
         for (var depth = 0; depth < 16 && !string.IsNullOrEmpty(dir); depth++)
         {
@@ -57,19 +48,7 @@ class Program
         AssemblyLoadContext.Default.Resolving += (ctx, name) =>
         {
             var path = Path.Combine(libDir, name.Name + ".dll");
-            if (File.Exists(path))
-                return ctx.LoadFromAssemblyPath(Path.GetFullPath(path));
-
-            // Also check game directory (via STS2_GAME_DIR env var)
-            var gameDir = Environment.GetEnvironmentVariable("STS2_GAME_DIR") ?? "";
-            if (!string.IsNullOrEmpty(gameDir))
-            {
-                path = Path.Combine(gameDir, name.Name + ".dll");
-                if (File.Exists(path))
-                    return ctx.LoadFromAssemblyPath(path);
-            }
-
-            return null;
+            return File.Exists(path) ? ctx.LoadFromAssemblyPath(path) : null;
         };
 
         var sim = new RunSimulator();
@@ -158,6 +137,12 @@ class Program
                 var loadLang = cmd.TryGetProperty("lang", out var le) ? (le.GetString() ?? "en") : "en";
                 return sim.LoadSave(saveJson, loadLang);
             }
+            case "get_state":
+                return sim.GetState();
+
+            case "get_piles":
+                return sim.GetPiles();
+
             case "get_map":
                 return sim.GetFullMap();
 

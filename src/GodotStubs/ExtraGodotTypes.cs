@@ -40,7 +40,6 @@ public class FastNoiseLite : Resource { }
 
 public class Font : Resource
 {
-    public float GetStringSize(string text, int alignment = 0, float width = -1, int fontSize = 16) => text.Length * fontSize * 0.6f;
 }
 
 public class TextParagraph
@@ -48,7 +47,6 @@ public class TextParagraph
     public void Clear() { }
     public void AddString(string text, Font font, int fontSize) { }
     public Vector2 GetSize() => Vector2.Zero;
-    public float GetWidth() => 0;
 }
 
 public class StyleBoxEmpty : Resource { }
@@ -64,7 +62,6 @@ public class ParticleProcessMaterial : Material
 public class RenderingServer
 {
     public enum ViewportMsaa { Disabled, Msaa2X, Msaa4X, Msaa8X }
-    public static void GlobalShaderParameterSet(StringName name, Variant value) { }
 }
 
 // Input types
@@ -122,17 +119,15 @@ public static class Colors
     public static Color White { get; } = Color.White;
     public static Color Black { get; } = Color.Black;
     public static Color Red { get; } = new(1, 0, 0);
+    public static Color DarkRed { get; } = new(0.545f, 0, 0);
     public static Color Green { get; } = new(0, 1, 0);
     public static Color Blue { get; } = new(0, 0, 1);
-    public static Color Yellow { get; } = new(1, 1, 0);
     public static Color Transparent { get; } = Color.Transparent;
-    public static Color Orange { get; } = new(1, 0.65f, 0);
     public static Color Purple { get; } = new(0.63f, 0.13f, 0.94f);
     public static Color Cyan { get; } = new(0, 1, 1);
     public static Color Magenta { get; } = new(1, 0, 1);
     public static Color Gray { get; } = new(0.5f, 0.5f, 0.5f);
     public static Color DarkGray { get; } = new(0.25f, 0.25f, 0.25f);
-    public static Color LightGray { get; } = new(0.75f, 0.75f, 0.75f);
 }
 
 // Range control

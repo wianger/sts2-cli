@@ -13,3 +13,5 @@ obj/
 .obsidian/
 logs/
 saves/*
+.venv/
+uv.lock

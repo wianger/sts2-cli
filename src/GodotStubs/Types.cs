@@ -52,6 +52,13 @@ public struct Variant
 
     public T As<T>() => (T)_value!;
     public object? Obj => _value;
+    public string AsString() => _value?.ToString() ?? "";
+    public StringName AsStringName() => new(AsString());
+    public bool AsBool() => _value is bool b && b;
+    public float AsSingle() => _value is IConvertible c ? c.ToSingle(null) : 0;
+    public double AsDouble() => _value is IConvertible c ? c.ToDouble(null) : 0;
+    public GodotObject AsGodotObject() => (_value as GodotObject)!;
+    public Type VariantType => _value is null ? Type.Nil : _value is string ? Type.String : Type.Object;
 
     public static implicit operator Variant(bool v) => new(v);
     public static implicit operator Variant(int v) => new(v);
@@ -81,21 +88,20 @@ public struct Callable
     public static Callable From(Action action) => new(action);
     public static Callable From<T>(Action<T> action) => new(action);
     public static Callable From<T1, T2>(Action<T1, T2> action) => new(action);
+    public static Callable From<T1, T2, T3>(Action<T1, T2, T3> action) => new(action);
+    public static Callable From<TResult>(Func<TResult> func) => new(func);
 
-    public void Call(params Variant[] args) => (_delegate as Action)?.Invoke();
+    public void Call(params Variant[] args)
+    {
+        if (_delegate is Action action) action();
+        else if (_delegate?.Method.GetParameters().Length == 0) _delegate.DynamicInvoke();
+    }
     public void CallDeferred(params Variant[] args) => Call(args);
 }
 
 // Signal-related
 [AttributeUsage(AttributeTargets.Delegate)]
 public class SignalAttribute : Attribute { }
-
-// IAwaiter - interface referenced by sts2.dll for async/await patterns
-public interface IAwaiter : INotifyCompletion
-{
-    bool IsCompleted { get; }
-    void GetResult();
-}
 
 public interface IAwaiter<out T> : INotifyCompletion
 {
@@ -158,12 +164,6 @@ public class ExportGroupAttribute : Attribute
     public ExportGroupAttribute(string name, string prefix = "") { }
 }
 
-[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field)]
-public class ExportCategoryAttribute : Attribute
-{
-    public ExportCategoryAttribute(string name) { }
-}
-
 [AttributeUsage(AttributeTargets.Class)]
 public class ScriptPathAttribute : Attribute
 {
@@ -173,43 +173,3 @@ public class ScriptPathAttribute : Attribute
 [AttributeUsage(AttributeTargets.Class)]
 public class GlobalClassAttribute : Attribute { }
 
-// PropertyInfo for Godot bridge methods
-public struct PropertyInfo
-{
-    public Variant.Type Type;
-    public StringName Name;
-    public PropertyHint Hint;
-    public string HintString;
-    public PropertyUsageFlags Usage;
-    public bool Exported;
-
-    public PropertyInfo(Variant.Type type, StringName name, PropertyHint hint = PropertyHint.None,
-        string hintString = "", PropertyUsageFlags usage = PropertyUsageFlags.Default, bool exported = false)
-    {
-        Type = type; Name = name; Hint = hint; HintString = hintString; Usage = usage; Exported = exported;
-    }
-}
-
-// MethodInfo for Godot bridge methods
-public struct MethodInfo
-{
-    public StringName Name;
-    public PropertyInfo ReturnVal;
-    public MethodFlags Flags;
-    public List<PropertyInfo>? DefaultArguments;
-    public List<PropertyInfo>? Arguments;
-
-    public MethodInfo(StringName name, PropertyInfo returnVal, MethodFlags flags,
-        List<PropertyInfo>? arguments, List<PropertyInfo>? defaultArguments)
-    {
-        Name = name; ReturnVal = returnVal; Flags = flags;
-        Arguments = arguments; DefaultArguments = defaultArguments;
-    }
-}
-
-// GodotSerializationInfo
-public class GodotSerializationInfo
-{
-    public void AddProperty(string name, Variant value) { }
-    public bool TryGetProperty(string name, out Variant value) { value = default; return false; }
-}

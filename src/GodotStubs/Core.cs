@@ -4,10 +4,11 @@ namespace Godot;
 
 public class GodotObject
 {
-    public class SignalName { }
-
     public static bool IsInstanceValid(GodotObject? obj) => obj != null;
     public virtual bool IsQueuedForDeletion() => false;
+    public Error Connect(StringName signal, Callable callable, uint flags = 0) => Error.Ok;
+    public void Disconnect(StringName signal, Callable callable) { }
+    public Variant CallDeferred(StringName method, params Variant[] args) => default;
 
     // ToSignal - must be on GodotObject (not Node) to match real Godot
     public SignalAwaiter ToSignal(GodotObject source, StringName signal)
@@ -16,8 +17,6 @@ public class GodotObject
     }
 
     // Bridge methods overridden in generated code
-    protected virtual void SaveGodotObjectData(GodotSerializationInfo info) { }
-    protected virtual void RestoreGodotObjectData(GodotSerializationInfo info) { }
     protected virtual bool InvokeGodotClassMethod(in NativeInterop.godot_string_name method, NativeInterop.NativeVariantPtrArgs args, out NativeInterop.godot_variant ret) { ret = default; return false; }
     protected virtual bool HasGodotClassMethod(in NativeInterop.godot_string_name method) => false;
     protected virtual bool SetGodotClassPropertyValue(in NativeInterop.godot_string_name name, in NativeInterop.godot_variant value) => false;
@@ -39,10 +38,12 @@ public class Node : GodotObject
         public static readonly StringName RemoveChild = "RemoveChild";
         public static readonly StringName QueueFree = "QueueFree";
         public static readonly StringName _Ready = "_Ready";
+        public static readonly StringName AddSibling = "AddSibling";
+        public static readonly StringName MoveChild = "MoveChild";
     }
 
     public class PropertyName { }
-    public new class SignalName : GodotObject.SignalName
+    public class SignalName
     {
         public static readonly StringName ProcessFrame = "ProcessFrame";
     }
@@ -56,6 +57,10 @@ public class Node : GodotObject
         return new Godot.Collections.Array<Node>(_children);
     }
 
+    public Node? GetNodeOrNull(NodePath path) => null;
+    public NodePath GetPath() => new();
+    public int GetIndex(bool includeInternal = false) => _parent?._children.IndexOf(this) ?? 0;
+    public bool IsNodeReady() => true;
     public T? GetNodeOrNull<T>(string path) where T : class => null;
     public T? GetNodeOrNull<T>(NodePath path) where T : class => null;
     public T GetNode<T>(string path) where T : class => default!;
@@ -73,7 +78,14 @@ public class Node : GodotObject
         _children.Remove(child);
     }
 
-    public void Reparent(Node newParent)
+    public void MoveChild(Node child, int toIndex)
+    {
+        if (_children.Remove(child)) _children.Insert(Math.Clamp(toIndex, 0, _children.Count), child);
+    }
+
+    public void AddSibling(Node sibling, bool forceReadableName = false) => _parent?.AddChild(sibling);
+
+    public void Reparent(Node newParent, bool keepGlobalTransform = true)
     {
         _parent?.RemoveChild(this);
         newParent.AddChild(this);
@@ -89,8 +101,6 @@ public class Node : GodotObject
     public bool IsAncestorOf(Node node) => false;
     public bool IsInsideTree() => false;
     public int GetChildCount(bool includeInternal = false) => _children.Count;
-
-    public void CallDeferred(StringName method, params Variant[] args) { }
 
     public virtual void _Ready() { }
     public virtual void _EnterTree() { }
@@ -122,6 +132,11 @@ public class SceneTree : MainLoop
 
 public class SceneTreeTimer : GodotObject
 {
+    public class SignalName
+    {
+        public static readonly StringName Timeout = "timeout";
+    }
+
     public event Action? Timeout;
 
     internal void FireTimeout()
@@ -151,7 +166,11 @@ public static class GD
     public static void PushWarning(string msg) { }
     public static void PrintRich(params object[] args) { }
     public static void PrintRich(string msg) { }
-    public static Variant Str(params Variant[] args) => string.Join("", args.Select(a => a.ToString()));
+}
+
+public static class TranslationServer
+{
+    public static void SetLocale(string locale) { }
 }
 
 public static class OS

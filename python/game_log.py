@@ -7,7 +7,7 @@ Log files are stored in <project_root>/logs/ with auto-cleanup of old files.
 import json
 import os
 import time
-from datetime import datetime, timedelta
+from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LOG_DIR = os.path.join(ROOT, "logs")
@@ -23,7 +23,7 @@ def cleanup_old_logs(max_age_days=LOG_RETENTION_DAYS):
     cutoff = time.time() - max_age_days * 86400
     removed = 0
     for fname in os.listdir(LOG_DIR):
-        if not fname.endswith(".jsonl"):
+        if not fname.endswith((".jsonl", ".stderr.log")):
             continue
         fpath = os.path.join(LOG_DIR, fname)
         if os.path.getmtime(fpath) < cutoff:

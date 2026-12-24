@@ -7,58 +7,58 @@ A CLI for Slay the Spire 2.
 
 Runs the real game engine headless in your terminal — all damage, card effects, enemy AI, relics, and RNG are identical to the actual game. Everything is unlocked from the start: all characters, cards, relics, potions, and ascension levels — no timeline progression required.
 
-![demo](docs/demo_en.gif)
+![demo](docs/demo_en.svg)
 
 ## Setup
 
 Requirements:
 - [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) on Steam
-- [.NET 9+ SDK](https://dotnet.microsoft.com/download)
-- Python 3.9+
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- Python 3.9+ with [Textual](https://textual.textualize.io) for the terminal UI
 
 ```bash
 git clone https://github.com/wuhao21/sts2-cli.git
 cd sts2-cli
 ./setup.sh      # copies DLLs from Steam → IL patches → builds
+python3 -m pip install "textual>=8,<9"
 ```
 
 Or just run `python3 python/play.py` — it auto-detects and sets up on first run.
 
-Tested with **v0.111.0 (Steam public-beta, build 24724944)**. After updating the
+Tested with **v0.115.0 (commit 5b7e59a8)**. After updating the
 installed game in Steam, rerun `./setup.sh` to refresh the engine DLLs, patches,
 and official English/Chinese localization, then rebuild. Other game versions
 may require adapter changes.
 
 For a compatibility check, run `python3 python/play_full_run.py 5 Ironclad`
-(repeat for Silent, Defect, Regent, and Necrobinder). A completed run reaches
+(repeat for Silent, Defect, Regent, Necrobinder, and Fool). A completed run reaches
 victory or defeat; crashes, stalls, and timeouts return a nonzero exit code.
 
 ## Play
 
 ```bash
-python3 python/play.py                        # interactive (Chinese)
-python3 python/play.py --lang en              # interactive (English)
-python3 python/play.py --ascension 10         # Ascension 10
-python3 python/play.py --character Silent      # play as Silent
+python3 python/play.py                        # start menu: new run or saved run (Chinese)
+python3 python/play.py --lang en              # the same in English
+python3 python/play.py --character Silent --ascension 10
+python3 python/play.py --continue saves/x.save
+python3 python/play.py --auto                 # watch a simple agent play
 ```
 
-Type `help` in-game:
+With [uv](https://docs.astral.sh/uv/), `uv run python/play.py` installs Textual by itself.
 
-```
-  help     — show help
-  map      — show map
-  deck     — show deck
-  potions  — show potions
-  relics   — show relics
-  quit     — quit
+Choose with the number keys, with the arrow keys and Enter, or with the mouse. The bottom line lists the
+other keys that work at the moment:
 
-  Map:     enter path number (0, 1, 2)
-  Combat:  card index / e (end turn) / p0 (use potion)
-  Reward:  card index / s (skip)
-  Rest:    option index
-  Event:   option index / leave
-  Shop:    c0 (card) / r0 (relic) / p0 (potion) / rm (remove) / leave
-```
+| Key | |
+|---|---|
+| `d` `m` `p` `i` | deck, map, combat piles, relics and potions |
+| `o` | use or discard a potion |
+| `e` | end the turn |
+| `s` / `l` / `c` | skip or cancel / leave or proceed / confirm several cards |
+| `t` | Crystal Sphere: change the divination size |
+| `Esc` / `q` | back / quit, with the option to save |
+
+A save made inside a room returns to the moment before entering it.
 
 ## JSON Protocol
 
@@ -74,10 +74,36 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 {"cmd": "action", "action": "end_turn"}
 {"cmd": "action", "action": "select_map_node", "args": {"col": 3, "row": 1}}
 {"cmd": "action", "action": "skip_card_reward"}
+{"cmd": "action", "action": "card_reward_alternative", "args": {"id": "REROLL"}}
+{"cmd": "action", "action": "divine", "args": {"x": 5, "y": 5, "tool": "big"}}
+{"cmd": "get_state"}
 {"cmd": "quit"}
 ```
 
-Each command returns a JSON decision point (`map_select` / `combat_play` / `card_reward` / `rest_site` / `event_choice` / `shop` / `game_over`). All names are in English.
+Each command returns one JSON object. `type` is `decision`, `error`, or the result of a query. A decision lists
+what can be chosen:
+
+| Decision | Actions |
+|---|---|
+| `map_select` | `select_map_node` (`col`, `row`) |
+| `combat_play` | `play_card` (`card_index`, `target_index`), `end_turn`, `use_potion` / `discard_potion` (`potion_index`) |
+| `card_select` | `select_cards` (`indices`: `"0,2"`), `skip_select` if `can_skip` |
+| `card_reward` | `select_card_reward` (`card_index`), `skip_card_reward`, `card_reward_alternative` (`id`) |
+| `potion_reward` | the belt is full: `discard_potion`, `use_potion`, `skip_potion_reward` |
+| `bundle_select` | `select_bundle` (`bundle_index`) |
+| `event_choice` | `choose_option` (`option_index`) |
+| `rest_site` | `choose_option` (`option_index`), `leave_room` if `can_leave` |
+| `shop` | `buy_card` (`card_index`), `buy_relic` (`relic_index`), `buy_potion` (`potion_index`), `remove_card`, `leave_room` |
+| `crystal_sphere` | `divine` (`x`, `y`, `tool`) |
+| `game_over` | — |
+
+Names and descriptions come from the engine with all values filled in, in the language given to `start_run`
+(`"lang": "en"` or `"zh"`). `[energy]` and `[star]` stand for the game's icons. Use `id`, which does not depend
+on the language, to recognize cards, relics, potions, powers, and enemies.
+
+Invalid input returns `type: "error"` and changes nothing; `get_state` returns the current decision again.
+Other commands: `get_map`, `get_piles` (contents of the combat piles), `write_continue_save` and `load_save` (`path`).
+For tests: `set_player`, `enter_room`, `set_draw_order`.
 
 If a combat turn stalls beyond the adapter's bounded wait, the response has
 `type: "error"` and `error_code: "combat_turn_timeout"`, with the current player HP,
@@ -105,6 +131,7 @@ python3 python/play.py --no-log    # disable logging
 | Defect | Fully playable |
 | Necrobinder | Fully playable |
 | Regent | Fully playable |
+| Fool | Fully playable |
 
 ## Architecture
 
@@ -113,7 +140,7 @@ Your code (Python / JS / LLM)
     │  JSON stdin/stdout
     ▼
 src/Sts2Headless (C#)
-    │  RunSimulator.cs
+    │  RunSimulator*.cs
     ▼
 sts2.dll (game engine, IL patched)
   + src/GodotStubs (replaces GodotSharp.dll)
@@ -127,59 +154,58 @@ sts2.dll (game engine, IL patched)
 
 杀戮尖塔2的命令行版本。
 
-在终端里运行真实游戏引擎 — 所有伤害计算、卡牌效果、敌人AI、遗物触发、随机数都和真实游戏一致。所有内容从一开始就全部解锁：全角色、全卡牌、全遗物、全药水、全渐进难度等级，无需时间线进度。
+在终端里运行真实游戏引擎 — 所有伤害计算、卡牌效果、敌人AI、遗物触发、随机数都和真实游戏一致。所有内容从一开始就全部解锁：全角色、全卡牌、全遗物、全药水、全进阶等级，无需时间线进度。
 
-![demo](docs/demo_zh.gif)
+![demo](docs/demo_zh.svg)
 
 ## 安装
 
 需要：
 - [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) (Steam)
-- [.NET 9+ SDK](https://dotnet.microsoft.com/download)
-- Python 3.9+
+- [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- Python 3.9+，以及终端界面使用的 [Textual](https://textual.textualize.io)
 
 ```bash
 git clone https://github.com/wuhao21/sts2-cli.git
 cd sts2-cli
 ./setup.sh      # 从 Steam 复制 DLL → IL patch → 编译
+python3 -m pip install "textual>=8,<9"
 ```
 
 或者直接运行 `python3 python/play.py`，首次会自动完成 setup。
 
-已验证 **v0.111.0（Steam public-beta，构建 24724944）**。通过 Steam 更新游戏后，
+已验证 **v0.115.0（commit 5b7e59a8）**。通过 Steam 更新游戏后，
 请重新运行 `./setup.sh`，同步游戏 DLL、补丁和官方中英文文本并重新编译。
 其他游戏版本可能需要修改适配代码。
 
 可运行 `python3 python/play_full_run.py 5 Ironclad` 检查兼容性，并依次替换为
-Silent、Defect、Regent、Necrobinder。“完成”指正常胜利或死亡；崩溃、卡住和超时
+Silent、Defect、Regent、Necrobinder、Fool。“完成”指正常胜利或死亡；崩溃、卡住和超时
 会返回非零退出码。
 
 ## 玩
 
 ```bash
-python3 python/play.py                        # 中文交互模式
+python3 python/play.py                        # 开始菜单：新游戏或继续存档
 python3 python/play.py --lang en              # English
-python3 python/play.py --ascension 10         # 渐进难度 10
-python3 python/play.py --character Silent      # 选择静默猎手
+python3 python/play.py --character Silent --ascension 10   # 静默猎手，进阶10
+python3 python/play.py --continue saves/x.save
+python3 python/play.py --auto                 # 观看简单 agent 自动游玩
 ```
 
-游戏内输入 `help` 查看所有命令：
+使用 [uv](https://docs.astral.sh/uv/) 时，`uv run python/play.py` 会自动安装 Textual。
 
-```
-  help     — 帮助
-  map      — 显示地图
-  deck     — 查看牌组
-  potions  — 查看药水
-  relics   — 查看遗物
-  quit     — 退出
+可以按数字键、用方向键加回车，或用鼠标选择。底部一行会列出当前可用的其他按键：
 
-  地图:    输入编号 (0, 1, 2)
-  战斗:    输入卡牌编号 / e 结束回合 / p0 使用药水
-  奖励:    输入卡牌编号 / s 跳过
-  休息:    输入选项编号
-  事件:    输入选项编号 / leave 离开
-  商店:    c0 买卡 / r0 买遗物 / p0 买药水 / rm 移除 / leave 离开
-```
+| 按键 | |
+|---|---|
+| `d` `m` `p` `i` | 牌组、地图、战斗牌堆、遗物和药水 |
+| `o` | 使用或丢弃药水 |
+| `e` | 结束回合 |
+| `s` / `l` / `c` | 跳过或取消 / 离开或前进 / 确认多张牌 |
+| `t` | 水晶球：切换占卜大小 |
+| `Esc` / `q` | 返回 / 退出（可选择存档） |
+
+在房间内存档时，进度会回到进入该房间之前。
 
 ## 角色支持
 
@@ -190,6 +216,7 @@ python3 python/play.py --character Silent      # 选择静默猎手
 | 故障机器人 (Defect) | 完全可玩 |
 | 亡灵契约师 (Necrobinder) | 完全可玩 |
 | 储君 (Regent) | 完全可玩 |
+| 愚者 (Fool) | 完全可玩 |
 
 ## JSON 协议
 
@@ -205,10 +232,34 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 {"cmd": "action", "action": "end_turn"}
 {"cmd": "action", "action": "select_map_node", "args": {"col": 3, "row": 1}}
 {"cmd": "action", "action": "skip_card_reward"}
+{"cmd": "action", "action": "card_reward_alternative", "args": {"id": "REROLL"}}
+{"cmd": "action", "action": "divine", "args": {"x": 5, "y": 5, "tool": "big"}}
+{"cmd": "get_state"}
 {"cmd": "quit"}
 ```
 
-每个命令返回一个 JSON decision point（`map_select` / `combat_play` / `card_reward` / `rest_site` / `event_choice` / `shop` / `game_over`），所有名称为英文。
+每个命令返回一个 JSON 对象。`type` 为 `decision`、`error` 或查询结果。决策状态会列出可选内容：
+
+| 决策 | 可用操作 |
+|---|---|
+| `map_select` | `select_map_node` (`col`, `row`) |
+| `combat_play` | `play_card` (`card_index`, `target_index`), `end_turn`, `use_potion` / `discard_potion` (`potion_index`) |
+| `card_select` | `select_cards` (`indices`: `"0,2"`), `skip_select` （`can_skip` 为真时） |
+| `card_reward` | `select_card_reward` (`card_index`), `skip_card_reward`, `card_reward_alternative` (`id`) |
+| `potion_reward` | 药水栏位已满：`discard_potion`, `use_potion`, `skip_potion_reward` |
+| `bundle_select` | `select_bundle` (`bundle_index`) |
+| `event_choice` | `choose_option` (`option_index`) |
+| `rest_site` | `choose_option` (`option_index`), `leave_room` （`can_leave` 为真时） |
+| `shop` | `buy_card` (`card_index`), `buy_relic` (`relic_index`), `buy_potion` (`potion_index`), `remove_card`, `leave_room` |
+| `crystal_sphere` | `divine` (`x`, `y`, `tool`) |
+| `game_over` | — |
+
+名称和描述由引擎生成，数值已全部代入，语言由 `start_run` 的 `"lang"`（`"en"` 或 `"zh"`）决定。
+`[energy]` 和 `[star]` 代表游戏中的图标。识别卡牌、遗物、药水、能力和敌人时请使用与语言无关的 `id`。
+
+非法输入返回 `type: "error"`，不会改变任何状态；`get_state` 可重新获取当前决策。
+其他命令：`get_map`、`get_piles`（战斗牌堆内容）、`write_continue_save` 和 `load_save`（`path`）。
+测试用命令：`set_player`、`enter_room`、`set_draw_order`。
 
 战斗回合结算超时时，接口返回 `type: "error"`、
 `error_code: "combat_turn_timeout"`，并保留当前血量、回合数和阶段。
@@ -232,7 +283,7 @@ python3 python/play.py --no-log    # 关闭日志
     │  JSON stdin/stdout
     ▼
 src/Sts2Headless (C#)
-    │  RunSimulator.cs
+    │  RunSimulator*.cs
     ▼
 sts2.dll (游戏引擎, IL patched)
   + src/GodotStubs (替代 GodotSharp.dll)
