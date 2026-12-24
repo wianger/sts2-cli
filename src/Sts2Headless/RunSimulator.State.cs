@@ -643,12 +643,6 @@ public partial class RunSimulator
             }).ToList(),
             ["potion_slots"] = player.MaxPotionCount,
             ["deck_size"] = player.Deck.Cards.Count,
-            ["deck"] = player.Deck.Cards.Select(c =>
-            {
-                var info = CardInfo(c);
-                info["after_upgrade"] = GetUpgradedInfo(c);
-                return info;
-            }).ToList(),
         };
     }
 
@@ -678,6 +672,13 @@ public partial class RunSimulator
             ["second_boss"] = Boss(_runState.Act.SecondBossEncounter),
         };
     }
+
+    /// <summary>The cards of the deck. Not part of every decision, because it is long and seldom changes.</summary>
+    public Dictionary<string, object?> GetDeck() => _runState == null ? Error("No run in progress") : new()
+    {
+        ["type"] = "deck",
+        ["cards"] = _runState.Players[0].Deck.Cards.Select(IndexedCardInfo).ToList(),
+    };
 
     /// <summary>
     /// Contents of the combat piles. The draw pile is sorted, because the player may not know its order.

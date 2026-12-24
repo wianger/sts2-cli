@@ -33,6 +33,9 @@ class Game:
     def get_map(self):
         return self.send({"cmd": "get_map"})
 
+    def deck(self):
+        return self.send({"cmd": "get_deck"})["cards"]
+
     def set_player(self, **kwargs):
         cmd = {"cmd": "set_player", **kwargs}
         return self.send(cmd)

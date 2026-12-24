@@ -114,7 +114,7 @@ melodies (`Wah`, `Cho`, `Ki`) that are active this turn.
 `can_play` (cards) and `can_use` (potions) say what is possible right now.
 
 Invalid input returns `type: "error"` and changes nothing; `get_state` returns the current decision again.
-Other commands: `get_map`, `get_piles` (contents of the combat piles), `write_continue_save` and `load_save` (`path`).
+Other commands: `get_map`, `get_deck` (the cards of the deck), `get_piles` (contents of the combat piles), `write_continue_save` and `load_save` (`path`).
 
 For search, `snapshot` keeps the current moment in memory and returns its `id`, at any decision. `restore` (`id`)
 goes back to it, as often as needed, and returns the decision; `drop_snapshot` (`id`) frees the memory. Snapshots
@@ -265,7 +265,7 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 `can_play`（卡牌）和 `can_use`（药水）表示当前能否使用。
 
 非法输入返回 `type: "error"`，不会改变任何状态；`get_state` 可重新获取当前决策。
-其他命令：`get_map`、`get_piles`（战斗牌堆内容）、`write_continue_save` 和 `load_save`（`path`）。
+其他命令：`get_map`、`get_deck`（牌组内容）、`get_piles`（战斗牌堆内容）、`write_continue_save` 和 `load_save`（`path`）。
 
 用于搜索：`snapshot` 在任意决策点把当前时刻保存在内存中并返回 `id`；`restore`（`id`）可以反复回到该时刻，并返回
 当时的决策；`drop_snapshot`（`id`）释放内存。快照在本局结束后失效。与游戏自己的存档一样，快照包含随机数状态：恢复后，

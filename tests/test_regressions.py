@@ -317,7 +317,7 @@ class TestGameplayWithoutUi:
         assert state["decision"] == "card_select"
         state = game.act("select_cards", indices="0,1")
         assert state["decision"] == "map_select", state
-        assert "CARD.ULTIMATE_STRIKE" in [c["id"] for c in state["player"]["deck"]]
+        assert "CARD.ULTIMATE_STRIKE" in [c["id"] for c in game.deck()]
 
     def test_trial_can_be_accepted(self, game):
         assert self.run_event(game, "TRIAL", 0)["decision"] == "event_choice"

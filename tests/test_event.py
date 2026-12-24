@@ -43,12 +43,12 @@ class TestEventSelectionContinuation:
         state = game.act("choose_option", option_index=option_index)
         assert state["decision"] == "card_select"
         original = state["cards"][0]["id"]
-        deck_before = [c["id"] for c in state["player"]["deck"]]
+        deck_before = [c["id"] for c in game.deck()]
 
         state = game.act("select_cards", indices="0")
 
         assert state["decision"] == "map_select"
-        deck_after = [c["id"] for c in state["player"]["deck"]]
+        deck_after = [c["id"] for c in game.deck()]
         assert len(deck_after) == len(deck_before)
         assert deck_after.count(replacement) == deck_before.count(replacement) + 1
         assert deck_after.count(original) == deck_before.count(original) - 1
@@ -61,7 +61,7 @@ class TestEventSelectionContinuation:
         state = game.act("choose_option", option_index=0)
         assert state["decision"] == "card_select"
         removed = [c["id"] for c in state["cards"][:2]]
-        deck_before = [c["id"] for c in state["player"]["deck"]]
+        deck_before = [c["id"] for c in game.deck()]
 
         state = game.act("select_cards", indices="0,1")
 
@@ -70,7 +70,7 @@ class TestEventSelectionContinuation:
         for card_id in removed:
             expected.remove(card_id)
         expected.append("CARD.SPORE_MIND")
-        assert sorted(c["id"] for c in state["player"]["deck"]) == sorted(expected)
+        assert sorted(c["id"] for c in game.deck()) == sorted(expected)
 
     def test_slippery_bridge_keeps_legitimate_follow_up_choices(self, game):
         state = game.start(seed="bridge-continuation")
@@ -111,13 +111,13 @@ class TestEventSelectionContinuation:
         deck_before = state["player"]["deck_size"]
         assert state["decision"] == "bundle_select"
         chosen_names = [c["name"] for c in state["bundles"][0]["cards"]]
-        deck_before_names = [c["name"] for c in state["player"]["deck"]]
+        deck_before_names = [c["name"] for c in game.deck()]
 
         state = game.act("select_bundle", bundle_index=0)
 
         assert state["decision"] == "map_select"
         assert state["player"]["deck_size"] == deck_before + len(chosen_names)
-        assert sorted(c["name"] for c in state["player"]["deck"]) == sorted(deck_before_names + chosen_names)
+        assert sorted(c["name"] for c in game.deck()) == sorted(deck_before_names + chosen_names)
 
     def test_second_event_choice_preserves_pending_selection(self, game):
         state = game.start(seed="jester-2nd")
@@ -134,6 +134,6 @@ class TestEventSelectionContinuation:
 
         state = game.act("select_cards", indices="0")
         assert state["decision"] == "map_select"
-        ids = [c["id"] for c in state["player"]["deck"]]
+        ids = [c["id"] for c in game.deck()]
         assert ids.count("CARD.PECK") == 1
         assert "CARD.TORIC_TOUGHNESS" not in ids

@@ -3,17 +3,15 @@
 
 class TestLanguage:
     def test_lang_en_returns_english(self, game):
-        state = game.start(seed="lang_en1", lang="en")
+        game.start(seed="lang_en1", lang="en")
         # Neow event — card names should be English
-        player = state.get("player", {})
-        deck = player.get("deck", [])
+        deck = game.deck()
         assert any("Strike" in str(c.get("name", "")) for c in deck), \
             f"Expected English card names, got: {[c['name'] for c in deck[:3]]}"
 
     def test_lang_zh_returns_chinese(self, game):
-        state = game.start(seed="lang_zh1", lang="zh")
-        player = state.get("player", {})
-        deck = player.get("deck", [])
+        game.start(seed="lang_zh1", lang="zh")
+        deck = game.deck()
         # Check for Chinese characters (unicode > 0x4e00)
         names = [c.get("name", "") for c in deck]
         has_chinese = any(any(ord(ch) > 0x4e00 for ch in name) for name in names)
@@ -26,9 +24,8 @@ class TestLanguage:
 
     def test_default_lang_is_english(self, game):
         """Without lang param, should default to English."""
-        state = game.send({"cmd": "start_run", "character": "Ironclad", "seed": "lang_def1"})
-        player = state.get("player", {})
-        deck = player.get("deck", [])
+        game.send({"cmd": "start_run", "character": "Ironclad", "seed": "lang_def1"})
+        deck = game.deck()
         names = [c.get("name", "") for c in deck]
         # Should be English (no Chinese characters)
         has_chinese = any(any(ord(ch) > 0x4e00 for ch in name) for name in names)

@@ -160,7 +160,7 @@ def test_save_quit_and_continue():
 
 def test_stalled_combat_is_not_a_defeat():
     async def script(app, pilot):
-        app.receive({"type": "error", "error_code": "combat_turn_timeout", "message": "stalled"}, None, None, None)
+        app.receive({"type": "error", "error_code": "combat_turn_timeout", "message": "stalled"}, None)
         assert "without recording a defeat" in str(app.query_one("#scene").render())
         assert [c.key for c in app.choices] == ["n", "x"]
 

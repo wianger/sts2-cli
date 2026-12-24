@@ -1,4 +1,4 @@
-"""Exercise a real engine phase stall without exposing fault injection in the API."""
+"""Look inside the engine from a separate process: stalled turns and memory, without test hooks in the API."""
 import json
 import subprocess
 from pathlib import Path
@@ -56,3 +56,8 @@ def test_real_death_still_returns_game_over(engine_probe):
     assert response["decision"] == "game_over"
     assert response["victory"] is False
     assert response["player"]["hp"] == 0
+
+
+def test_finished_runs_leave_no_recorded_writes(engine_probe):
+    first, second, third = engine_probe("memory")["writes"]
+    assert 0 < second == third

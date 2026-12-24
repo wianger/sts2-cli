@@ -23,11 +23,11 @@ class TestCardSelection:
     def test_invalid_selection(self, game, indices):
         state = smith(game)
         assert state["max_select"] == 1
-        upgraded = sum(c["upgraded"] for c in state["player"]["deck"])
+        upgraded = sum(c["upgraded"] for c in game.deck())
         rejected(game, "select_cards", indices=indices)
         state = game.act("select_cards", indices="0")
         assert state["decision"] == "map_select"
-        assert sum(c["upgraded"] for c in state["player"]["deck"]) == upgraded + 1
+        assert sum(c["upgraded"] for c in game.deck()) == upgraded + 1
 
     @pytest.mark.parametrize("indices", ["0", "0,0"])
     def test_too_few_cards(self, game, indices):

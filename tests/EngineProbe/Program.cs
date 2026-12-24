@@ -34,6 +34,22 @@ internal static class Program
         JsonElement Action(string action, object? arguments = null) =>
             Command(new { cmd = "action", action, args = arguments ?? new { } });
 
+        if (args[1] == "memory")
+        {
+            // The engine's stand-in for the file system must not collect the writes of earlier runs.
+            var saves = AssemblyLoadContext.Default.LoadFromAssemblyPath(Path.Combine(root, "lib", "sts2.dll"))
+                .GetType("MegaCrit.Sts2.Core.Saves.SaveManager", true)!;
+            var writes = Enumerable.Range(0, 3).Select(_ =>
+            {
+                Command(new { cmd = "start_run", character = "Ironclad", seed = "memory" });
+                Command(new { cmd = "enter_room", type = "combat" });
+                var store = Traverse.Create(saves.GetProperty("Instance")!.GetValue(null)).Field("_saveStore").GetValue();
+                return Traverse.Create(store).Property("Calls").Property("Count").GetValue<int>();
+            }).ToArray();
+            Console.WriteLine(JsonSerializer.Serialize(new { writes }));
+            return;
+        }
+
         Command(new { cmd = "start_run", character = "Ironclad", seed = "mawler-b" });
         Command(new { cmd = "set_player", hp = args[1] == "death" ? 1 : 65, max_hp = 80,
             relics = Array.Empty<string>(), potions = new[] { "ENERGY_POTION" },

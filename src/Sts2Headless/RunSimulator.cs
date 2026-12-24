@@ -8,7 +8,10 @@ using MegaCrit.Sts2.Core.Multiplayer;
 using MegaCrit.Sts2.Core.Random;
 using MegaCrit.Sts2.Core.Rooms;
 using MegaCrit.Sts2.Core.Runs;
+using MegaCrit.Sts2.Core.Saves;
+using MegaCrit.Sts2.Core.Saves.Test;
 using MegaCrit.Sts2.Core.Unlocks;
+using HarmonyLib;
 
 namespace Sts2Headless;
 
@@ -262,6 +265,10 @@ public partial class RunSimulator
         {
             Log($"CleanUp exception: {ex.Message}");
         }
+
+        // The engine's stand-in for the file system records every write with its content, for its own tests.
+        if (_modelDbInitialized)
+            (Traverse.Create(SaveManager.Instance).Field("_saveStore").GetValue() as MockGodotFileIo)?.Calls.Clear();
 
         Snapshot.DropAll();
         _runState = null;

@@ -109,6 +109,8 @@ class Program
                 return sim.DropSnapshot(cmd.GetProperty("id").GetInt32());
             case "get_state":
                 return sim.GetState();
+            case "get_deck":
+                return sim.GetDeck();
             case "get_piles":
                 return sim.GetPiles();
             case "get_map":

@@ -17,7 +17,7 @@ def restore(game, snap):
 def everything(game, tmp_path):
     save = tmp_path / "run.save"
     game.send({"cmd": "write_continue_save", "path": str(save)})
-    return [game.send({"cmd": cmd}) for cmd in ("get_state", "get_piles", "get_map")]
+    return [game.send({"cmd": cmd}) for cmd in ("get_state", "get_deck", "get_piles", "get_map")]
 
 
 def play(game, state, steps, seed=0):
@@ -82,10 +82,10 @@ def test_open_prompts_can_be_answered_again(game):
                                    ("KALEIDOSCOPE", "select_card_reward", ({"card_index": 0}, {"card_index": 1}))):
         state = game.choose_blessing(relic)
         snap = snapshot(game)
-        results = [(restore(game, snap), game.act(action, **args)) for args in answers * 2]
-        assert all(restored == state for restored, _ in results)
+        results = [(restore(game, snap), game.act(action, **args), game.deck()) for args in answers * 2]
+        assert all(restored == state for restored, _, _ in results)
         assert results[0] == results[2] and results[1] == results[3]
-        assert results[0][1]["player"]["deck"] != results[1][1]["player"]["deck"]
+        assert results[0][2] != results[1][2]
 
 
 def test_several_snapshots_in_any_order(game):

@@ -257,6 +257,7 @@ class PlayApp(App):
         self.rng = random.Random(seed)
         self.engine: Engine | None = None
         self.state: dict | None = None
+        self.deck: list[dict] | None = None  # as it was at the last decision outside of combat
         self.choices: list[Choice] = []
         self.picked: list[int] = []
         self.back: Callable[[], None] | None = None  # what Escape does
@@ -324,6 +325,7 @@ class PlayApp(App):
             command = ("start_run", {"character": self.character, "seed": run_seed,
                                      "ascension": self.ascension, "lang": lang})
         self.run_seed = run_seed
+        self.deck = None
         self.set_busy(True)
         self.talk(*command, new_engine=True)
 
@@ -344,17 +346,20 @@ class PlayApp(App):
             if error and error.get("error_code") != "combat_turn_timeout" and not new_engine:
                 # The rejected action changed nothing, so ask for the current decision again.
                 response = self.engine.send("get_state")
-            map_data = saved = None
+            map_data = saved = deck = None
+            if response.get("decision") not in (None, "combat_play"):
+                deck = self.engine.send("get_deck")["cards"]
             if response.get("decision") == "map_select":
                 map_data = self.engine.send("get_map")
                 if self.save_path:
                     saved = self.engine.send("write_continue_save", path=os.path.abspath(self.save_path))
         except EngineError as failure:
             error = response = {"type": "error", "message": str(failure)}
-            map_data = saved = None
-        self.call_from_thread(self.receive, response, error, map_data, saved)
+            map_data = saved = deck = None
+        self.call_from_thread(self.receive, response, error, map_data, saved, deck)
 
-    def receive(self, response: dict, error: dict | None, map_data: dict | None, saved: dict | None) -> None:
+    def receive(self, response: dict, error: dict | None, map_data: dict | None = None, saved: dict | None = None,
+                deck: list[dict] | None = None) -> None:
         self.set_busy(False)
         if error:
             self.notify(error["message"], severity="error", timeout=8)
@@ -363,10 +368,10 @@ class PlayApp(App):
         if response["type"] == "error":
             self.show_failure(response)
             return
-        if self.state and response.get("player") and self.state.get("player"):
-            old, new = self.state["player"].get("deck"), response["player"].get("deck")
-            if old is not None and new is not None and (changes := deck_changes(old, new)):
+        if deck is not None:
+            if self.deck is not None and (changes := deck_changes(self.deck, deck)):
                 self.notify(changes, title=t("Deck", "牌组"))
+            self.deck = deck
         self.state, self.map_data = response, map_data
         self.show_state()
         if self.auto and response["decision"] != "game_over":
@@ -567,8 +572,8 @@ class PlayApp(App):
             self.back()
 
     def action_deck(self) -> None:
-        cards = self.state["player"]["deck"]
-        self.push_screen(InfoScreen(f"{t('Deck', '牌组')} ({len(cards)})", render.deck(cards)))
+        self.look("get_deck", lambda data: InfoScreen(f"{t('Deck', '牌组')} ({len(data['cards'])})",
+                                                      render.deck(data["cards"])))
 
     def action_items(self) -> None:
         self.push_screen(InfoScreen(t("Relics and potions", "遗物和药水"), render.side(self.state)))

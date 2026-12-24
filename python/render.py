@@ -126,7 +126,7 @@ def all_tips(state: dict) -> list[dict]:
             for tip in value.get("tips") or []:
                 found[tip["title"], tip["description"]] = tip
             for key, entry in value.items():
-                if key not in ("tips", "deck"):
+                if key != "tips":
                     visit(entry)
 
     visit(state)

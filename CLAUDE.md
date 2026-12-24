@@ -82,6 +82,7 @@ Targets .NET 10 with `Lib.Harmony` from NuGet. The Harmony shipped with the game
 - `potion_reward` appears when the belt is full: `discard_potion` or `use_potion` makes room, `skip_potion_reward` declines.
 - Rejected input returns an error and must not change anything. `leave_room` works only in shops and used rest sites.
 - Saving inside a room writes `_checkpoint`, the run as it was before entering it.
+- Decisions only have `deck_size`; `get_deck` returns the cards.
 - `get_piles` returns the combat piles; the draw pile is sorted so that its order stays hidden.
 - `card_reward.alternatives` lists relic-granted choices (`REROLL`, `SACRIFICE`); take one with `card_reward_alternative` and its `id`.
 - `crystal_sphere` shows an 11x11 `grid` (`grid[y][x]`); act with `divine` (`x`, `y`, `tool`: `big` or `small`).

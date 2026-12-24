@@ -39,7 +39,7 @@ def test_all_cards_relics_and_potions(game, lang, part):
     assert state["player"]["deck_size"] > 100
     assert len(state["player"]["relics"]) > 50
     assert not [text for text in texts(state) if UNRESOLVED.search(text)]
-    assert any(card.get("tips") for card in state["player"]["deck"])
+    assert any(card.get("tips") for card in game.deck())
 
 
 def test_combat_values_are_live(game):
@@ -54,7 +54,8 @@ def test_combat_values_are_live(game):
 
 
 def test_upgrade_preview_has_its_own_text(game):
-    strike = game.start()["player"]["deck"][0]
+    begin(game)
+    strike = game.deck()[0]
     assert "6" in strike["description"]
     assert "9" in strike["after_upgrade"]["description"]
 
@@ -69,7 +70,7 @@ def test_piles(game):
         assert len(piles[name]) == state[f"{name}_pile_count"]
     seen = Counter(c["id"] for pile in ("draw", "discard", "exhaust") for c in piles[pile])
     seen += Counter(c["id"] for c in state["hand"])
-    assert not Counter(c["id"] for c in state["player"]["deck"]) - seen
+    assert not Counter(c["id"] for c in game.deck()) - seen
 
 
 def test_event_options_explain_what_they_give(game):
