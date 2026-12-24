@@ -1,5 +1,7 @@
 decompiled/
 lib/
+/localization_eng/
+/localization_zhs/
 bin/
 obj/
 *.user

@@ -1,5 +1,5 @@
 #!/bin/bash
-# setup.sh — Copy game DLLs from Steam installation to lib/
+# setup.sh — Copy the game DLLs and texts from the Steam installation, then build
 #
 # Prerequisites:
 #   - Slay the Spire 2 installed via Steam
@@ -87,7 +87,8 @@ PCK_PATH="$(find "$GAME_DIR" "$(dirname "$GAME_DIR")" -maxdepth 2 -name '*.pck' 
 if [ -n "$PCK_PATH" ]; then
     python3 scripts/extract_localization.py "$PCK_PATH"
 else
-    echo "⚠ No game PCK found; keeping existing localization tables."
+    echo "❌ No game .pck file (the game's texts) found near $GAME_DIR"
+    exit 1
 fi
 
 # ── Detect .NET SDK ──

@@ -55,14 +55,15 @@ def find_dotnet() -> str | None:
 
 
 def ensure_setup() -> str:
-    """Copy the game DLLs and build if needed. Returns the dotnet executable."""
+    """Copy the game files and build if needed. Returns the dotnet executable."""
     dotnet = find_dotnet()
     if not dotnet:
         sys.exit(t("Install the .NET 10 SDK first: https://dotnet.microsoft.com/download",
                    "请先安装 .NET 10 SDK：https://dotnet.microsoft.com/download"))
     dlls = [os.path.join(LIB_DIR, name) for name in ("sts2.dll", "Sentry.Godot.dll")]
-    if not all(map(os.path.isfile, dlls)):
-        print(t("Game DLLs are missing, running setup.sh...", "缺少游戏 DLL，正在运行 setup.sh……"))
+    texts = [os.path.join(ROOT, f"localization_{lang}", "gameplay_ui.json") for lang in ("eng", "zhs")]
+    if not all(map(os.path.isfile, dlls + texts)):
+        print(t("Game files are missing, running setup.sh...", "缺少游戏文件，正在运行 setup.sh……"))
         if subprocess.run(["bash", os.path.join(ROOT, "setup.sh")], cwd=ROOT).returncode:
             sys.exit(t("Setup failed. If the game was not found, run: ./setup.sh /path/to/game",
                        "安装失败。如果没有找到游戏，请运行：./setup.sh /游戏目录"))

@@ -22,7 +22,7 @@ ruff check python tests scripts
 
 ## Localization
 
-- Always use the game's official Chinese translations (from `localization_zhs/`)
+- Always use the game's official Chinese translations (from `localization_zhs/`, not in the repo, created by setup.sh)
 - Never invent translations — look them up
 - All user-facing strings must go through `t(en, zh)` for bilingual support
 - Names and descriptions are formatted by the engine (`Text(...)`, `Description(card)`); never export raw templates or
@@ -47,7 +47,7 @@ ruff check python tests scripts
 - `python/play.py` — Textual UI (input, workers); `python/render.py` — states to Rich text
 - `python/agent.py` — simple agent for `play.py --auto` and `python/play_full_run.py` (batch testing, stdlib only)
 - `lib/` — game DLLs (not in repo, copied by setup.sh)
-- `localization_eng/`, `localization_zhs/` — bilingual loc data
+- `localization_eng/`, `localization_zhs/` — bilingual loc data (not in repo, extracted from the game by setup.sh)
 
 ## Runtime
 
