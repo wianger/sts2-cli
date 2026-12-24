@@ -116,8 +116,6 @@ public struct Transform2D
 public static class Mathf
 {
     public const float Pi = MathF.PI;
-    public const float Tau = MathF.Tau;
-    public const float Inf = float.PositiveInfinity;
     public const float Epsilon = 1e-6f;
     public static float Log(float s) => MathF.Log(s);
     public static float Atan2(float y, float x) => MathF.Atan2(y, x);

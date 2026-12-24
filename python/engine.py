@@ -1,7 +1,5 @@
 """The headless engine as a subprocess: setup, the JSON protocol, and official game terms."""
 
-from __future__ import annotations
-
 import json
 import os
 import queue

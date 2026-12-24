@@ -538,7 +538,12 @@ public partial class RunSimulator
     {
         var player = PlayerSummary(_runState!.Players[0]);
         if (!isVictory) player["hp"] = 0; // the engine resets it after a defeat
-        return Decision("game_over", new() { ["victory"] = isVictory, ["player"] = player });
+        return Decision("game_over", new()
+        {
+            ["victory"] = isVictory,
+            ["score"] = ScoreUtility.CalculateScore(_runState, isVictory),
+            ["player"] = player,
+        });
     }
 
     /// <summary>Compute what a card would look like after upgrading (stats + cost + description).</summary>
@@ -608,14 +613,17 @@ public partial class RunSimulator
     /// <summary>Common context added to every decision point.</summary>
     private Dictionary<string, object?> RunContext()
     {
-        var boss = _runState!.Act.BossEncounter;
+        static Dictionary<string, object?>? Boss(EncounterModel? boss) =>
+            boss == null ? null : new() { ["id"] = boss.Id.Entry, ["name"] = Text(boss.Title) };
+
         return new()
         {
-            ["act"] = _runState.CurrentActIndex + 1,
+            ["act"] = _runState!.CurrentActIndex + 1,
             ["act_name"] = Text(_runState.Act.Title),
             ["floor"] = _runState.ActFloor,
             ["room_type"] = _runState.CurrentRoom?.RoomType.ToString(),
-            ["boss"] = new Dictionary<string, object?> { ["id"] = boss.Id.Entry, ["name"] = Text(boss.Title) },
+            ["boss"] = Boss(_runState.Act.BossEncounter),
+            ["second_boss"] = Boss(_runState.Act.SecondBossEncounter),
         };
     }
 

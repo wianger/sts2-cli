@@ -14,7 +14,7 @@ Runs the real game engine headless in your terminal — all damage, card effects
 Requirements:
 - [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) on Steam
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- Python 3.9+ with [Textual](https://textual.textualize.io) for the terminal UI
+- Python 3.11+ with [Textual](https://textual.textualize.io) for the terminal UI
 
 ```bash
 git clone https://github.com/wuhao21/sts2-cli.git
@@ -23,7 +23,8 @@ cd sts2-cli
 python3 -m pip install "textual>=8,<9"
 ```
 
-Or just run `python3 python/play.py` — it auto-detects and sets up on first run.
+Or just run `python3 python/play.py` — it auto-detects and sets up on first run. If the game is not found, name its
+folder: `./setup.sh "/path/to/Slay the Spire 2"`, or set `STS2_GAME_DIR`.
 
 Tested with **v0.115.0 (commit 5b7e59a8)**. After updating the
 installed game in Steam, rerun `./setup.sh` to refresh the engine DLLs and the
@@ -103,6 +104,7 @@ what can be chosen:
 Names and descriptions come from the engine with all values filled in, in the language given to `start_run`
 (`"lang": "en"` or `"zh"`). `[energy]` and `[star]` stand for the game's icons. Use `id`, which does not depend
 on the language, to recognize cards, relics, potions, powers, and enemies.
+`game_over` has `victory` and the game's `score`.
 `can_play` (cards) and `can_use` (potions) say what is possible right now.
 
 Invalid input returns `type: "error"` and changes nothing; `get_state` returns the current decision again.
@@ -162,7 +164,7 @@ sts2.dll (game engine, unmodified)
 需要：
 - [Slay the Spire 2](https://store.steampowered.com/app/2868840/Slay_the_Spire_2/) (Steam)
 - [.NET 10 SDK](https://dotnet.microsoft.com/download)
-- Python 3.9+，以及终端界面使用的 [Textual](https://textual.textualize.io)
+- Python 3.11+，以及终端界面使用的 [Textual](https://textual.textualize.io)
 
 ```bash
 git clone https://github.com/wuhao21/sts2-cli.git
@@ -171,7 +173,8 @@ cd sts2-cli
 python3 -m pip install "textual>=8,<9"
 ```
 
-或者直接运行 `python3 python/play.py`，首次会自动完成 setup。
+或者直接运行 `python3 python/play.py`，首次会自动完成 setup。如果没有找到游戏，请指定游戏目录：
+`./setup.sh "/path/to/Slay the Spire 2"`，或设置环境变量 `STS2_GAME_DIR`。
 
 已验证 **v0.115.0（commit 5b7e59a8）**。通过 Steam 更新游戏后，
 请重新运行 `./setup.sh`，同步游戏 DLL 和官方中英文文本并重新编译。
@@ -247,6 +250,7 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 
 名称和描述由引擎生成，数值已全部代入，语言由 `start_run` 的 `"lang"`（`"en"` 或 `"zh"`）决定。
 `[energy]` 和 `[star]` 代表游戏中的图标。识别卡牌、遗物、药水、能力和敌人时请使用与语言无关的 `id`。
+`game_over` 包含 `victory` 和游戏的得分 `score`。
 `can_play`（卡牌）和 `can_use`（药水）表示当前能否使用。
 
 非法输入返回 `type: "error"`，不会改变任何状态；`get_state` 可重新获取当前决策。

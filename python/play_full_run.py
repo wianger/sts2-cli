@@ -7,8 +7,6 @@ Usage:
   python3 play_full_run.py 3 Silent
 """
 
-from __future__ import annotations
-
 import argparse
 import json
 import random

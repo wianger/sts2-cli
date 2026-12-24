@@ -16,9 +16,9 @@ import os
 import random
 import sys
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Callable
 
 try:
     from textual import on, work
@@ -116,11 +116,10 @@ def choices_for(state: dict) -> list[Choice]:
         return [*numbered(cards), Choice(end, "end_turn", key="e")]
 
     if decision == "card_reward":
-        choices = numbered([Choice(render.card(c), "select_card_reward", {"card_index": c["index"]})
-                            for c in state["cards"]])
+        choices = [Choice(render.card(c), "select_card_reward", {"card_index": c["index"]}) for c in state["cards"]]
         choices += [Choice(rich((a["name"], "cyan")), "card_reward_alternative", {"id": a["id"]})
                     for a in state["alternatives"]]
-        return choices + ([Choice(skip, "skip_card_reward", key="s")] if state["can_skip"] else [])
+        return numbered(choices) + ([Choice(skip, "skip_card_reward", key="s")] if state["can_skip"] else [])
 
     if decision == "relic_reward":
         return [Choice(t("Take", "获得"), "take_relic_reward", key="0"), Choice(skip, "skip_relic_reward", key="s")]
@@ -152,11 +151,12 @@ def choices_for(state: dict) -> list[Choice]:
                 if offer["is_stocked"]:
                     choices.append(Choice(show(offer, price(offer["cost"], gold)), f"buy_{kind}",
                                           {f"{kind}_index": offer["index"]}, enabled=offer["cost"] <= gold))
+        removal = []
         if cost := state.get("card_removal_cost"):
             title = term("merchant_room", "MERCHANT.cardRemovalService.title")
-            choices.append(Choice(rich((title, "bold"), "  ", price(cost, gold)), "remove_card",
-                                  key="r", enabled=cost <= gold))
-        return [*choices, Choice(t("Leave the shop", "离开商店"), "leave_room", key="l")]
+            removal = [Choice(rich((title, "bold"), "  ", price(cost, gold)), "remove_card",
+                              key="r", enabled=cost <= gold)]
+        return [*numbered(choices), *removal, Choice(t("Leave the shop", "离开商店"), "leave_room", key="l")]
 
     return []
 
@@ -429,7 +429,8 @@ class PlayApp(App):
             self.ask(prompt_for(state), choices_for(state))
 
     def map_nodes(self) -> list[dict]:
-        return [self.map_data["boss"], *(n for row in self.map_data["rows"] for n in row)]
+        bosses = [self.map_data[key] for key in ("boss", "second_boss") if self.map_data.get(key)]
+        return [*bosses, *(n for row in self.map_data["rows"] for n in row)]
 
     def ask(self, prompt: str, choices: list[Choice], back: Callable[[], None] | None = None,
             highlight: int | None = None) -> None:

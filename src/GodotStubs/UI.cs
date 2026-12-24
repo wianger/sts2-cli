@@ -43,7 +43,6 @@ public class Control : CanvasItem
     public Vector2 PivotOffset { get; set; }
     public FocusModeEnum FocusMode { get; set; }
     public MouseFilterEnum MouseFilter { get; set; }
-    public string TooltipText { get; set; } = "";
 
     public NodePath FocusNeighborLeft { get; set; } = new();
     public NodePath FocusNeighborRight { get; set; } = new();

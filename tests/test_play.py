@@ -1,5 +1,4 @@
 """The terminal UI, driven through Textual's headless mode against the real engine."""
-from __future__ import annotations
 
 import asyncio
 import os
@@ -129,9 +128,11 @@ def test_errors_keep_the_current_decision():
     async def script(app, pilot):
         await reach(app, pilot, "map_select")
         before = app.state
+        await pilot.pause()  # a notification is delivered as a message
         app.clear_notifications()
         app.act("select_map_node", col=0, row=99)
         await settle(app, pilot)
+        await pilot.pause()
         assert app.state == before
         assert [n.severity for n in app._notifications] == ["error"]
 
@@ -202,3 +203,29 @@ def test_targets_are_offered_without_a_damage_preview():
                for i in range(2)]
     targets = play.enemy_targets({"enemies": enemies}, "play_card", {}, [{"target_index": 0, "repeat": 3}])
     assert [c.args["target_index"] for c in targets] == [0, 1]
+
+
+def test_shop_items_have_number_keys():
+    async def script(app, pilot):
+        await reach(app, pilot, "map_select")
+        app.engine.send("set_player", gold=999)
+        app.state = app.engine.send("enter_room", type="shop")
+        app.show_state()
+        assert [c.key for c in app.choices[:10]] == list("0123456789")
+        assert [c.key for c in app.choices[-2:]] == ["r", "l"]
+        deck = app.state["player"]["deck_size"]
+        await pilot.press("0")
+        await settle(app, pilot)
+        assert app.state["player"]["deck_size"] == deck + 1
+
+    drive(PlayApp("Ironclad", "ui", log=False), script)
+
+
+def test_map_shows_both_bosses():
+    boss, second = ({"col": 3, "row": row, "type": "Boss", "name": f"Boss {row}"} for row in (16, 17))
+    rest = {"col": 3, "row": 15, "type": "RestSite", "children": [{"col": 3, "row": 16}]}
+    data = {"rows": [[rest]], "boss": boss, "second_boss": second, "current_coord": {"col": 3, "row": 16}}
+    lines = play.render.game_map(data, {(3, 17): 0}).plain.splitlines()
+    assert "0:B" in lines[0]
+    assert "|" in lines[1]
+    assert "[B]" in lines[2]

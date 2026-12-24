@@ -14,14 +14,16 @@ public partial class RunSimulator
             if (_runState == null) return Error("No run in progress");
             var player = _runState.Players[0];
 
-            if (args.TryGetProperty("max_hp", out var maxHp)) player.Creature.SetMaxHpInternal(maxHp.GetInt32());
-            if (args.TryGetProperty("hp", out var hp)) player.Creature.SetCurrentHpInternal(hp.GetInt32());
-            if (args.TryGetProperty("gold", out var gold)) player.Gold = gold.GetInt32();
-
-            // Look everything up first, so that an unknown ID changes nothing.
+            // Read everything first, so that a wrong value or an unknown ID changes nothing.
+            int? Number(string key) => args.TryGetProperty(key, out var value) ? value.GetInt32() : null;
+            var (maxHp, hp, gold) = (Number("max_hp"), Number("hp"), Number("gold"));
             var relics = Models<RelicModel>(args, "relics", "RELIC");
             var deck = Models<CardModel>(args, "deck", "CARD");
             var potions = Models<PotionModel>(args, "potions", "POTION");
+
+            if (maxHp != null) player.Creature.SetMaxHpInternal(maxHp.Value);
+            if (hp != null) player.Creature.SetCurrentHpInternal(hp.Value);
+            if (gold != null) player.Gold = gold.Value;
             if (relics != null)
             {
                 foreach (var relic in player.Relics.ToList()) player.RemoveRelicInternal(relic, silent: true);

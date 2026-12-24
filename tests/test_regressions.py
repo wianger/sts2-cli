@@ -36,6 +36,12 @@ class TestRunLifecycle:
         assert state["decision"] == "map_select"
         assert state["player"]["deck_size"] >= 10
 
+    def test_rejected_set_player_changes_nothing(self, game):
+        state = begin(game)
+        assert game.set_player(hp=5, gold=777, relics=["NOPE"])["type"] == "error"
+        assert game.set_player(max_hp=5, hp="x")["type"] == "error"
+        assert game.send({"cmd": "get_state"}) == state
+
     def test_get_state_does_not_change_anything(self, game):
         begin(game)
         state = game.enter_room("combat")
@@ -320,6 +326,7 @@ class TestGameplayWithoutUi:
         state = self.run_event(game, "TRIAL", 1, 1)
         assert state["decision"] == "game_over"
         assert state["victory"] is False
+        assert state["score"] >= 10  # at least the first floor
 
     @pytest.mark.parametrize("event, choice", [
         ("JUNGLE_MAZE_ADVENTURE", 0), ("JUNGLE_MAZE_ADVENTURE", 1), ("DENSE_VEGETATION", 0),

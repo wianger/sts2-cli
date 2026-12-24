@@ -1,7 +1,5 @@
 """Log every command and response of a run as JSON lines in logs/."""
 
-from __future__ import annotations
-
 import json
 import time
 from datetime import datetime

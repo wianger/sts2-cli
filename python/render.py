@@ -1,7 +1,5 @@
 """Turn engine states into Rich text. Nothing here talks to the engine or handles input."""
 
-from __future__ import annotations
-
 from engine import t, term
 from rich.text import Text
 
@@ -114,8 +112,8 @@ def status(state: dict) -> Text:
     if context.get("act"):
         text.append(f"  {act_name(context['act'])} {context['act_name']}"
                     f" · {term('static_hover_tips', 'FLOOR.title')} {context['floor']}", "dim")
-    if boss := context.get("boss"):
-        text.append(f" · Boss {boss['name']}", "dim")
+    if bosses := [context[key]["name"] for key in ("boss", "second_boss") if context.get(key)]:
+        text.append(f" · Boss {' + '.join(bosses)}", "dim")
     return text
 
 
@@ -184,7 +182,7 @@ def crystal_sphere(state: dict) -> Text:
 def game_over(state: dict) -> Text:
     won = state["victory"]
     return lines([rich((t("VICTORY", "胜利") if won else t("DEFEAT", "战败"), "bold green" if won else "bold red")),
-                  Text(), status(state)])
+                  Text(f"{term('main_menu_ui', 'LEADERBOARDS.scoreHeader')} {state['score']}"), Text(), status(state)])
 
 
 def scene(state: dict) -> Text:
@@ -218,8 +216,10 @@ CELL = 4  # characters per map column
 def game_map(data: dict, choices: dict[tuple[int, int], int]) -> Text:
     """The act map, bottom to top. `choices` maps (col, row) to the number shown at that node."""
     nodes = {(n["col"], n["row"]): n for row in data["rows"] for n in row}
-    boss = data["boss"]
-    nodes[boss["col"], boss["row"]] = {**boss, "type": "Boss"}
+    boss, second = data["boss"], data.get("second_boss")
+    nodes[boss["col"], boss["row"]] = {**boss, "children": [second] if second else []}
+    if second:
+        nodes[second["col"], second["row"]] = second
     width = CELL * (max(col for col, _ in nodes) + 1) + 1
     rows = sorted({row for _, row in nodes}, reverse=True)
     current = data.get("current_coord")

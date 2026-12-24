@@ -1,7 +1,5 @@
 """A simple agent, used by `play.py --auto` and by the regression runs."""
 
-from __future__ import annotations
-
 import random
 
 
