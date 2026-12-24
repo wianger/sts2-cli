@@ -4,7 +4,7 @@ using MegaCrit.Sts2.Core.Saves;
 
 namespace Sts2Headless;
 
-/// <summary>Loading and saving runs.</summary>
+/// <summary>Loading and saving runs, and snapshots in memory.</summary>
 public partial class RunSimulator
 {
     public Dictionary<string, object?> LoadSave(string path, string lang)
@@ -87,6 +87,41 @@ public partial class RunSimulator
         catch (Exception ex)
         {
             return ErrorWithTrace("SaveCheckpoint failed", ex);
+        }
+    }
+
+    /// <summary>
+    /// Keep the current moment in memory, to return to it any number of times. Snapshots belong to the run.
+    /// </summary>
+    public Dictionary<string, object?> TakeSnapshot()
+    {
+        if (_runState == null) return Error("No run in progress");
+        if (_combatTurnTimedOut) return Error("No snapshot is possible while the combat turn is stalled");
+        return WhenEngineIsIdle(() => new() { ["type"] = "snapshot", ["id"] = Snapshot.Take() });
+    }
+
+    public Dictionary<string, object?> RestoreSnapshot(int id) =>
+        WhenEngineIsIdle(() => Snapshot.Restore(id) ? GetState() : NoSnapshot(id));
+
+    public Dictionary<string, object?> DropSnapshot(int id) =>
+        Snapshot.Drop(id) ? new() { ["type"] = "ok" } : NoSnapshot(id);
+
+    private static Dictionary<string, object?> NoSnapshot(int id) => Error($"There is no snapshot {id} in this run");
+
+    /// <summary>
+    /// A prompt can be answered while the pool thread that opened it is still on its way to waiting for the
+    /// answer. A snapshot must not catch it halfway.
+    /// </summary>
+    private static Dictionary<string, object?> WhenEngineIsIdle(Func<Dictionary<string, object?>> action)
+    {
+        var deadline = Environment.TickCount64 + 5000;
+        while (true)
+        {
+            ThreadPool.GetMaxThreads(out var all, out _);
+            ThreadPool.GetAvailableThreads(out var idle, out _);
+            if (idle == all && ThreadPool.PendingWorkItemCount == 0) return action();
+            if (Environment.TickCount64 >= deadline) return Error("The engine is still busy");
+            Thread.Yield();
         }
     }
 }

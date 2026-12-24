@@ -263,6 +263,7 @@ public partial class RunSimulator
             Log($"CleanUp exception: {ex.Message}");
         }
 
+        Snapshot.DropAll();
         _runState = null;
         _combatTurnTimedOut = false;
         _pendingRoomTask = null;

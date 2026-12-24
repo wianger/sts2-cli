@@ -76,7 +76,7 @@ def enemy_targets(state: dict, action: str, args: dict, damage: list[dict] | Non
     """The enemies to choose from, or None if the engine can pick the only one."""
     if len(state["enemies"]) < 2:
         return None
-    hits = {d["target_index"]: (f"\n      -{d['damage']}", "bold red") for d in damage or []}
+    hits = {d["target_index"]: (f"\n      -{d['damage']}", "bold red") for d in damage or [] if "damage" in d}
     return numbered([Choice(rich(render.enemy(e), hits.get(e["index"])), action, {**args, "target_index": e["index"]})
                      for e in state["enemies"]])
 
@@ -90,7 +90,7 @@ def potion_choices(state: dict) -> list[Choice]:
         if potion["target_type"] == "AnyEnemy" and state["decision"] == "combat_play":
             targets = enemy_targets(state, "use_potion", args)
         choices.append(Choice(rich((t("Use ", "使用 "), "green"), render.item(potion)), "use_potion", args,
-                              targets=targets))
+                              enabled=potion["can_use"], targets=targets))
         choices.append(Choice(rich((t("Discard ", "丢弃 "), "red"), potion["name"]), "discard_potion", args))
     return numbered(choices)
 

@@ -1,9 +1,12 @@
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 using MegaCrit.Sts2.Core.CardSelection;
 using MegaCrit.Sts2.Core.Commands;
 using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 using MegaCrit.Sts2.Core.Nodes.Events.Custom.CrystalSphere;
+using MegaCrit.Sts2.Core.Entities.CardRewardAlternatives;
+using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Merchant;
 using MegaCrit.Sts2.Core.Models;
 using MegaCrit.Sts2.Core.Modding;
@@ -13,8 +16,10 @@ using MegaCrit.Sts2.Core.Models.Relics;
 using MegaCrit.Sts2.Core.Nodes;
 using MegaCrit.Sts2.Core.Audio.Debug;
 using MegaCrit.Sts2.Core.Nodes.Audio;
+using MegaCrit.Sts2.Core.Nodes.Cards.Holders;
 using MegaCrit.Sts2.Core.Nodes.Events;
 using MegaCrit.Sts2.Core.Nodes.Rooms;
+using MegaCrit.Sts2.Core.Nodes.Screens.CardSelection;
 using MegaCrit.Sts2.Core.Rewards;
 using MegaCrit.Sts2.Core.Runs;
 using MegaCrit.Sts2.Core.TestSupport;
@@ -111,15 +116,42 @@ public partial class RunSimulator
                      .Where(m => m.Name.StartsWith("From") && m.Name != "FromChooseABundleScreen"))
             harmony.Patch(method, new HarmonyMethod(typeof(UiPatches), nameof(UiPatches.SelectionPrefix)));
 
-        // These two UI entry points have no headless hook of their own.
+        // These UI entry points have no headless hook of their own.
         harmony.Patch(typeof(CardSelectCmd).GetMethod("FromChooseABundleScreen"),
             new HarmonyMethod(typeof(UiPatches), nameof(UiPatches.BundleScreenPrefix)));
         harmony.Patch(typeof(NCrystalSphereScreen).GetMethod("ShowScreen"),
             new HarmonyMethod(typeof(UiPatches), nameof(UiPatches.CrystalSpherePrefix)));
+
+        // Without a card reward screen the engine would ask its selector, which has to answer at once.
+        var replaceScreen = new HarmonyMethod(typeof(UiPatches), nameof(UiPatches.ReplaceRewardScreen));
+        harmony.Patch(AccessTools.Method(typeof(CardReward), "Populate"), transpiler: replaceScreen);
+        harmony.Patch(AccessTools.AsyncMoveNext(AccessTools.Method(typeof(CardReward), "OnSelect")), transpiler: replaceScreen);
     }
 
     /// <summary>The running simulator, for engine callbacks and patches, which are static.</summary>
     private static RunSimulator? Sim;
+
+    /// <summary>Takes the place of the game's card reward screen and hands the choice to the main loop.</summary>
+    internal static class RewardScreen
+    {
+        // Only compared with null.
+        private static readonly NCardRewardSelectionScreen Shown =
+            (NCardRewardSelectionScreen)RuntimeHelpers.GetUninitializedObject(typeof(NCardRewardSelectionScreen));
+
+        public static NCardRewardSelectionScreen ShowScreen(IReadOnlyList<CardCreationResult> cards,
+            IReadOnlyList<CardRewardAlternative> alternatives)
+        {
+            RefreshOptions(Shown, cards, alternatives);
+            return Shown;
+        }
+
+        public static void RefreshOptions(NCardRewardSelectionScreen _, IReadOnlyList<CardCreationResult> cards,
+            IReadOnlyList<CardRewardAlternative> alternatives) => Sim!._cardSelector.ShowReward(cards, alternatives);
+
+        public static Task<int?> OptionSelected(NCardRewardSelectionScreen _) => Sim!._cardSelector.WaitForReward();
+
+        public static NCardHolder? GetCardHolder(NCardRewardSelectionScreen _, CardModel card) => null;
+    }
 
     internal static class UiPatches
     {
@@ -165,6 +197,21 @@ public partial class RunSimulator
                     yield return new CodeInstruction(OpCodes.Pop);
                 if (call.ReturnType != typeof(void))
                     yield return new CodeInstruction(call.ReturnType.IsValueType ? OpCodes.Ldc_I4_0 : OpCodes.Ldnull);
+            }
+        }
+
+        /// <summary>Redirect calls on the card reward screen to the method of the same name in RewardScreen.</summary>
+        public static IEnumerable<CodeInstruction> ReplaceRewardScreen(IEnumerable<CodeInstruction> code)
+        {
+            foreach (var instruction in code)
+            {
+                if (instruction.operand is MethodInfo call && call.DeclaringType == typeof(NCardRewardSelectionScreen))
+                {
+                    instruction.opcode = OpCodes.Call;
+                    instruction.operand = AccessTools.Method(typeof(RewardScreen), call.Name)
+                        ?? throw new MissingMethodException(nameof(RewardScreen), call.Name);
+                }
+                yield return instruction;
             }
         }
 

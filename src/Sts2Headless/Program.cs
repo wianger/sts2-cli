@@ -101,6 +101,12 @@ class Program
                 return sim.LoadSave(Field("path") ?? "", Field("lang") ?? "en");
             case "write_continue_save":
                 return sim.SaveCheckpoint(Field("path") ?? "");
+            case "snapshot":
+                return sim.TakeSnapshot();
+            case "restore":
+                return sim.RestoreSnapshot(cmd.GetProperty("id").GetInt32());
+            case "drop_snapshot":
+                return sim.DropSnapshot(cmd.GetProperty("id").GetInt32());
             case "get_state":
                 return sim.GetState();
             case "get_piles":

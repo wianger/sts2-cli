@@ -77,6 +77,8 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 {"cmd": "action", "action": "card_reward_alternative", "args": {"id": "REROLL"}}
 {"cmd": "action", "action": "divine", "args": {"x": 5, "y": 5, "tool": "big"}}
 {"cmd": "get_state"}
+{"cmd": "snapshot"}
+{"cmd": "restore", "id": 1}
 {"cmd": "quit"}
 ```
 
@@ -101,9 +103,16 @@ what can be chosen:
 Names and descriptions come from the engine with all values filled in, in the language given to `start_run`
 (`"lang": "en"` or `"zh"`). `[energy]` and `[star]` stand for the game's icons. Use `id`, which does not depend
 on the language, to recognize cards, relics, potions, powers, and enemies.
+`can_play` (cards) and `can_use` (potions) say what is possible right now.
 
 Invalid input returns `type: "error"` and changes nothing; `get_state` returns the current decision again.
 Other commands: `get_map`, `get_piles` (contents of the combat piles), `write_continue_save` and `load_save` (`path`).
+
+For search, `snapshot` keeps the current moment in memory and returns its `id`, at any decision. `restore` (`id`)
+goes back to it, as often as needed, and returns the decision; `drop_snapshot` (`id`) frees the memory. Snapshots
+end with the run. Like the game's own saves, a snapshot includes the state of the random numbers: after a restore, the
+same actions have the same results.
+
 For tests: `set_player`, `enter_room`.
 
 If a combat turn stalls beyond the adapter's bounded wait, the response has
@@ -214,6 +223,8 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 {"cmd": "action", "action": "card_reward_alternative", "args": {"id": "REROLL"}}
 {"cmd": "action", "action": "divine", "args": {"x": 5, "y": 5, "tool": "big"}}
 {"cmd": "get_state"}
+{"cmd": "snapshot"}
+{"cmd": "restore", "id": 1}
 {"cmd": "quit"}
 ```
 
@@ -236,9 +247,15 @@ dotnet run --project src/Sts2Headless/Sts2Headless.csproj
 
 名称和描述由引擎生成，数值已全部代入，语言由 `start_run` 的 `"lang"`（`"en"` 或 `"zh"`）决定。
 `[energy]` 和 `[star]` 代表游戏中的图标。识别卡牌、遗物、药水、能力和敌人时请使用与语言无关的 `id`。
+`can_play`（卡牌）和 `can_use`（药水）表示当前能否使用。
 
 非法输入返回 `type: "error"`，不会改变任何状态；`get_state` 可重新获取当前决策。
 其他命令：`get_map`、`get_piles`（战斗牌堆内容）、`write_continue_save` 和 `load_save`（`path`）。
+
+用于搜索：`snapshot` 在任意决策点把当前时刻保存在内存中并返回 `id`；`restore`（`id`）可以反复回到该时刻，并返回
+当时的决策；`drop_snapshot`（`id`）释放内存。快照在本局结束后失效。与游戏自己的存档一样，快照包含随机数状态：恢复后，
+相同的操作得到相同的结果。
+
 测试用命令：`set_player`、`enter_room`。
 
 战斗回合结算超时时，接口返回 `type: "error"`、

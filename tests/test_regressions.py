@@ -20,6 +20,16 @@ class TestRunLifecycle:
         state = game.auto_play_combat(game.enter_room("combat"))
         assert state["decision"] == "card_reward"
 
+    def test_restart_while_a_turn_waits_for_a_selection(self, game):
+        begin(game, "Silent")
+        game.set_player(deck=["TOOLS_OF_THE_TRADE"] + ["DEFEND_SILENT"] * 4)
+        state = game.enter_room("combat")
+        index = next(c["index"] for c in state["hand"] if c["id"] == "CARD.TOOLS_OF_THE_TRADE")
+        game.act("play_card", card_index=index)
+        assert game.act("end_turn")["decision"] == "card_select"
+        begin(game, seed="again")
+        assert game.enter_room("combat")["decision"] == "combat_play"
+
     def test_restart_while_event_card_reward_is_pending(self, game):
         assert game.choose_blessing("KALEIDOSCOPE")["decision"] == "card_reward"
         state = begin(game)

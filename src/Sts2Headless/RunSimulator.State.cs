@@ -391,9 +391,9 @@ public partial class RunSimulator
 
     private Dictionary<string, object?> CardRewardState() => Decision("card_reward", new()
     {
-        ["cards"] = _cardSelector.PendingRewardCards!.Select(r => r.Card).Select(IndexedCardInfo).ToList(),
-        ["can_skip"] = _cardSelector.PendingSkip != null,
-        ["alternatives"] = _cardSelector.PendingAlternatives.Select(a => new Dictionary<string, object?>
+        ["cards"] = _cardSelector.RewardCards.Select(r => r.Card).Select(IndexedCardInfo).ToList(),
+        ["can_skip"] = _cardSelector.RewardAlternatives.Any(a => a.OptionId == "Skip"),
+        ["alternatives"] = _cardSelector.RewardAlternatives.Where(a => a.OptionId != "Skip").Select(a => new Dictionary<string, object?>
         {
             ["id"] = a.OptionId,
             ["name"] = Text(a.Title),
@@ -583,6 +583,7 @@ public partial class RunSimulator
             {
                 var info = PotionInfo(p);
                 info["index"] = i;
+                info["can_use"] = CanUse(p);
                 return info;
             }).ToList(),
             ["potion_slots"] = player.MaxPotionCount,

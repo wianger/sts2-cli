@@ -40,7 +40,8 @@ ruff check python tests scripts
   - `RunSimulator.cs` — run lifecycle, action dispatch, waiting on the engine
   - `.Actions.cs` — player actions (`Do…`); `.State.cs` — decision point detection and serialization
   - `.Engine.cs` — engine start-up and Harmony patches; `.CardSelector.cs` — card prompts; `.Text.cs` — exported text
-  - `.Saves.cs` — save/load; `.Debug.cs` — `set_player`, `enter_room`
+  - `.Saves.cs` — save/load and snapshots; `.Debug.cs` — `set_player`, `enter_room`
+- `src/Sts2Headless/Snapshot.cs` — copies and restores the mutable object graph of the engine in place
 - `src/Sts2Headless/Program.cs` — JSON command router
 - `src/GodotStubs/` — replacement GodotSharp.dll (no-op Godot types)
 - `python/engine.py` — starts the engine and speaks the protocol; setup check, `t()`, `term()` (official terms)
@@ -61,12 +62,18 @@ Targets .NET 10 with `Lib.Harmony` from NuGet. The Harmony shipped with the game
   helpers. `TestMode` is on because of the missing UI, but it also changes a few rules; `ApplyUiPatches` undoes those. Check
   new `TestMode.IsOn`/`IsOff` branches after a game update.
 - **Async selection continuations**: any path whose effect can open a card_select / card_reward / bundle (event option, shop relic pickup, etc.) must run on `Task.Run(...)` and yield as soon as `_cardSelector.HasPending` / `HasPendingReward` / `_pendingBundles != null` appears. Set the field that opens a prompt last: the main thread may answer at once. The Task completes naturally once the external `select_cards` feeds the selector's TCS. Reference shape: `DoChooseOption`, `Purchase`.
+- **Never block a thread while waiting for the player**: wait with a `TaskCompletionSource`. A snapshot can restore a waiting
+  task, but not the stack of a blocked thread; `WhenEngineIsIdle` then reports that the engine is busy. State that a snapshot
+  must cover has to be reachable from a static field that `Snapshot` does not ignore; the IDs of the snapshots themselves
+  are kept outside. Random numbers are restored too and never reshuffled, because the game's saves store their exact state.
 - **DynamicVar preview during serialization**: `UpdateDynamicVarPreview` mutates the live card. Read through `WithPreview`, which clears it **before and after** — leaving the card in preview state corrupts subsequent play actions (Momentum Strike `PlayCardAction` failure).
 
 ## Protocol notes
 
 - `card_select` decision uses key `cards` (not `options`) and action `select_cards` with comma-separated `indices`.
 - `AnyEnemy` cards/potions require `target_index` when ≥2 enemies are alive; with a single alive enemy the adapter auto-targets.
+- `snapshot`, `restore` and `drop_snapshot` work at every decision; `start_run` and `load_save` drop all snapshots.
+- Potions have `can_use`: the engine leaves this check to its UI, and a combat potion used outside of combat breaks the next fight.
 - `get_state` returns the current decision without acting; use it to recover after an `error` response.
 - `select_map_node` only accepts nodes listed in the current `map_select` choices.
 - Several `card_reward` decisions can follow one combat; every other action is rejected until each is taken or skipped.

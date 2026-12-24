@@ -4,6 +4,7 @@ using MegaCrit.Sts2.Core.Events.Custom.CrystalSphereEvent;
 using MegaCrit.Sts2.Core.Entities.Cards;
 using MegaCrit.Sts2.Core.Entities.Creatures;
 using MegaCrit.Sts2.Core.Entities.Players;
+using MegaCrit.Sts2.Core.Entities.Potions;
 using MegaCrit.Sts2.Core.GameActions;
 using MegaCrit.Sts2.Core.Map;
 using MegaCrit.Sts2.Core.Entities.Merchant;
@@ -131,7 +132,9 @@ public partial class RunSimulator
         while (true)
         {
             _syncCtx.Pump();
-            if (!CombatManager.Instance.IsInProgress || _runState!.Players[0].Creature.IsDead || HasPendingSelection || ready())
+            // A fight that has not started yet is not over.
+            var over = CombatManager.Instance is { IsInProgress: false, IsStarting: false };
+            if (over || _runState!.Players[0].Creature.IsDead || HasPendingSelection || ready())
                 return true;
             if (Environment.TickCount64 >= deadline) return false;
             Thread.Sleep(1);
@@ -159,36 +162,32 @@ public partial class RunSimulator
     {
         if (!_cardSelector.HasPendingReward)
             return Error("No pending card reward");
-        return TryPick(args, "card_index", _cardSelector.PendingRewardCards!, out var reward, out var error)
-            ? ResolveCardReward(new CardRewardSelection { card = reward.Card })
+        var cards = _cardSelector.RewardCards;
+        return TryPick(args, "card_index", cards, out var card, out var error)
+            ? ResolveCardReward(cards.ToList().IndexOf(card))
             : error!;
     }
 
-    private Dictionary<string, object?> DoSkipCardReward()
-    {
-        if (!_cardSelector.HasPendingReward)
-            return Error("No pending card reward");
-        var skip = _cardSelector.PendingSkip;
-        return skip == null
-            ? Error("This card reward cannot be skipped")
-            : ResolveCardReward(new CardRewardSelection { alternative = skip });
-    }
+    private Dictionary<string, object?> DoSkipCardReward() => ChooseAlternative("Skip", "This card reward cannot be skipped");
 
     /// <summary>Take a relic-granted alternative: REROLL (Driftwood) or SACRIFICE (Pael's Wing).</summary>
     private Dictionary<string, object?> DoCardRewardAlternative(Dictionary<string, object?> args)
     {
-        if (!_cardSelector.HasPendingReward)
-            return Error("No pending card reward");
         var id = args.GetValueOrDefault("id")?.ToString();
-        var choice = _cardSelector.PendingAlternatives.FirstOrDefault(a => a.OptionId == id);
-        return choice == null
-            ? Error($"Card reward alternative '{id}' is not available")
-            : ResolveCardReward(new CardRewardSelection { alternative = choice });
+        return ChooseAlternative(id, $"Card reward alternative '{id}' is not available");
     }
 
-    private Dictionary<string, object?> ResolveCardReward(CardRewardSelection selection)
+    private Dictionary<string, object?> ChooseAlternative(string? id, string unavailable)
     {
-        _cardSelector.ResolveReward(selection);
+        if (!_cardSelector.HasPendingReward)
+            return Error("No pending card reward");
+        var index = _cardSelector.RewardAlternatives.ToList().FindIndex(a => a.OptionId == id);
+        return index < 0 ? Error(unavailable) : ResolveCardReward(_cardSelector.RewardCards.Count + index);
+    }
+
+    private Dictionary<string, object?> ResolveCardReward(int index)
+    {
+        _cardSelector.ResolveReward(index);
         return DetectDecisionPoint();
     }
 
@@ -338,6 +337,9 @@ public partial class RunSimulator
     {
         if (!TryPick(args, "potion_index", player.Potions.ToList(), out var potion, out var error)) return error!;
 
+        // The engine leaves this check to its UI. An effect without its combat fails and blocks later fights.
+        if (!CanUse(potion)) return Error($"Potion {potion.Id.Entry} cannot be used now");
+
         // Self-targeting potions ignore any target_index the caller provides.
         Creature? target = null;
         if (potion.TargetType is TargetType.Self or TargetType.TargetedNoCreature)
@@ -357,6 +359,10 @@ public partial class RunSimulator
         RetryPotionReward();
         return DetectDecisionPoint();
     }
+
+    /// <summary>The rule of the game's potion popup.</summary>
+    private static bool CanUse(PotionModel potion) => potion.PassesCustomUsabilityCheck
+        && (potion.Usage == PotionUsage.AnyTime || potion.Usage == PotionUsage.CombatOnly && CombatManager.Instance.IsInProgress);
 
     private Dictionary<string, object?> DoDiscardPotion(Player player, Dictionary<string, object?> args)
     {

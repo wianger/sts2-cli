@@ -61,57 +61,53 @@ public partial class RunSimulator
             tcs?.TrySetResult(selected);
         }
 
-        // Pending card reward: GetSelectedCardReward blocks the engine task until it is resolved.
-        public List<CardCreationResult>? PendingRewardCards { get; private set; }
-        /// <summary>Extra choices granted by relics. Skip is reported separately.</summary>
-        public IReadOnlyList<CardRewardAlternative> PendingAlternatives { get; private set; } = Array.Empty<CardRewardAlternative>();
-        public CardRewardAlternative? PendingSkip { get; private set; }
-        private ManualResetEventSlim? _rewardWait;
-        private CardRewardSelection _rewardChoice;
-        private IReadOnlyList<CardRewardAlternative>? _rerolled;
+        // The card reward screen: the cards still on offer, and extra choices such as Skip or REROLL.
+        // The engine keeps the list of cards up to date.
+        public IReadOnlyList<CardCreationResult> RewardCards { get; private set; } = [];
+        public IReadOnlyList<CardRewardAlternative> RewardAlternatives { get; private set; } = [];
+        private TaskCompletionSource<int?>? _rewardTcs;
 
-        public bool HasPendingReward => PendingRewardCards != null && _rewardWait is { IsSet: false };
+        public bool HasPendingReward => _rewardTcs != null;
 
+        public void ShowReward(IReadOnlyList<CardCreationResult> cards, IReadOnlyList<CardRewardAlternative> alternatives)
+        {
+            RewardCards = cards;
+            RewardAlternatives = alternatives;
+        }
+
+        /// <summary>The index of the chosen card; alternatives are counted after the cards.</summary>
+        public Task<int?> WaitForReward()
+        {
+            if (RewardCards.Count == 0) return Task.FromResult<int?>(null);
+            var tcs = new TaskCompletionSource<int?>();
+            _rewardTcs = tcs;
+            return tcs.Task;
+        }
+
+        public void ResolveReward(int index)
+        {
+            var tcs = _rewardTcs;
+            _rewardTcs = null;
+            tcs?.SetResult(index);
+        }
+
+        /// <summary>Unused: the engine asks this only without a reward screen, and UiPatches provide one.</summary>
         public CardRewardSelection GetSelectedCardReward(
-            IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> alternatives)
-        {
-            if (options.Count == 0) return default;  // Skip
+            IReadOnlyList<CardCreationResult> options, IReadOnlyList<CardRewardAlternative> alternatives) =>
+            throw new NotSupportedException();
 
-            // One reward keeps passing the same list, so a used reroll would still be offered.
-            // The game's reward screen drops it by regenerating the list; do the same here.
-            var rerollUsed = ReferenceEquals(alternatives, _rerolled);
-            PendingSkip = alternatives.FirstOrDefault(a => a.OptionId == "Skip");
-            PendingAlternatives = alternatives
-                .Where(a => a != PendingSkip && !(rerollUsed && a.OptionId == "REROLL")).ToList();
-            var wait = new ManualResetEventSlim(false);
-            _rewardWait = wait;
-            PendingRewardCards = options.ToList();
-
-            wait.Wait(); // However long the player takes; Abandon() releases it when the run ends.
-            if (wait != _rewardWait)
-                throw new OperationCanceledException("Run ended while a card reward was pending");
-
-            PendingRewardCards = null;
-            _rewardWait = null;
-            if (_rewardChoice.alternative?.OptionId == "REROLL") _rerolled = alternatives;
-            return _rewardChoice;
-        }
-
-        public void ResolveReward(CardRewardSelection choice)
-        {
-            _rewardChoice = choice;
-            _rewardWait?.Set();
-        }
-
-        /// <summary>Drop every prompt of a run that is being torn down.</summary>
+        /// <summary>
+        /// Cancel every prompt of a run that is being torn down. The next fight waits for the turn loop of the
+        /// last one, which would hang if one of its effects still waited for an answer.
+        /// </summary>
         public void Abandon()
         {
+            var (selection, reward) = (_pendingTcs, _rewardTcs);
             PendingOptions = null;
             _pendingTcs = null;
-            PendingRewardCards = null;
-            var wait = _rewardWait;
-            _rewardWait = null;
-            wait?.Set();
+            _rewardTcs = null;
+            selection?.TrySetCanceled();
+            reward?.TrySetCanceled();
         }
     }
 }

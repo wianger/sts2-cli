@@ -194,3 +194,11 @@ def test_relic_rewards_can_be_taken_or_skipped():
             assert len(app.state["player"]["relics"]) == relics + gained
 
     drive(PlayApp("Ironclad", "relic", log=False), script)
+
+
+def test_targets_are_offered_without_a_damage_preview():
+    # For example an attack whose damage is only known when it is played.
+    enemies = [{"index": i, "name": "Slime", "hp": 5, "max_hp": 5, "block": 0, "intents": [], "powers": None}
+               for i in range(2)]
+    targets = play.enemy_targets({"enemies": enemies}, "play_card", {}, [{"target_index": 0, "repeat": 3}])
+    assert [c.args["target_index"] for c in targets] == [0, 1]
